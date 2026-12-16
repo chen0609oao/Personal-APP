@@ -1,0 +1,75 @@
+import { useEffect, useState } from 'react';
+import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, Sprout, MoonStar } from 'lucide-react';
+import { BackgroundScene, FloatingToolbar, GlassCard, scenes, useVisualLayout, type Scene } from '../design/components';
+import { useData } from '../data/context';
+import { useDrafts, useToday } from '../components/common';
+import { PlansPage } from '../features/plans';
+import { Dashboard } from '../features/dashboard';
+import { RecordForm, planSpec, expenseSpec, workoutSpec, gameSpec, sessionSpec } from '../components/RecordForm';
+import type { Row, Entity } from '../../shared/domain';
+import { ExpensesPage } from '../features/expenses';
+import { DiaryPage } from '../features/diary';
+import { FitnessPage } from '../features/fitness';
+import { GamesPage } from '../features/games';
+import { SettingsPage } from '../features/settings';
+import { SyncPanel } from '../components/SyncPanel';
+
+export type Page = 'home' | 'plans' | 'expenses' | 'diary' | 'fitness' | 'games' | 'settings';
+export const navigation = [
+  { id: 'home', title: '首頁總覽', icon: LayoutDashboard }, { id: 'plans', title: '今日規劃', icon: CalendarCheck2 },
+  { id: 'expenses', title: '今日開銷', icon: Wallet }, { id: 'diary', title: '日記', icon: NotebookPen },
+  { id: 'fitness', title: '健身打卡', icon: Dumbbell }, { id: 'games', title: '遊戲娛樂', icon: Gamepad2 }, { id: 'settings', title: '數據與設置', icon: ChartNoAxesCombined }
+] as const;
+export function App() {
+  const { state, sync } = useData(), drafts = useDrafts(), today = useToday();
+  const [page, setPage] = useState<Page>(() => navigation.find(n => `#${n.id}` === location.hash)?.id || 'home');
+  const [dates, setDates] = useState<Record<string, string>>({});
+  const [settingsTab,setSettingsTab]=useState<'stats'|'settings'>('stats'),[message,setMessage]=useState('');
+  const [form, setForm] = useState<{ entity: Entity; row?: Row; date: string; gameId?: string } | null>(null);
+  const [scene, setScene] = useState<Scene>('night'), [sceneMenu, setSceneMenu] = useState(false), [scrolled, setScrolled] = useState(false);
+  useVisualLayout();
+  useEffect(() => {
+    const update = () => {
+      const root = document.documentElement, styles = getComputedStyle(root);
+      const distance = Number(styles.getPropertyValue('--header-collapse-distance'));
+      const progress = Math.min(1, scrollY / distance);
+      root.dataset.scrolled = String(progress === 1); setScrolled(progress === 1);
+      root.style.setProperty('--heading-opacity', String(1 - progress * Number(styles.getPropertyValue('--heading-fade'))));
+      root.style.setProperty('--heading-scale', String(1 - progress * Number(styles.getPropertyValue('--heading-shrink'))));
+      const heroProgress = Math.min(1, scrollY / Number(styles.getPropertyValue('--hero-collapse-distance')));
+      root.style.setProperty('--hero-opacity', String(1 - heroProgress));
+      root.style.setProperty('--hero-scale', String(1 - heroProgress * Number(styles.getPropertyValue('--hero-shrink'))));
+      const themeColor = document.querySelector('meta[name="theme-color"]');
+      themeColor?.setAttribute('content', styles.getPropertyValue('--night-top').trim());
+    };
+    update(); window.addEventListener('scroll', update, { passive: true }); return () => window.removeEventListener('scroll', update);
+  }, []);
+  const selected = navigation.find(n => n.id === page)!;
+  async function navigate(next: Page, date?: string, push = true) {
+    if (!(await drafts.leave())) { history.replaceState(null, '', `#${page}`); return; }
+    if (date) setDates(v => ({ ...v, [next]: date }));
+    setPage(next); if (push) history.pushState(null, '', `#${next}`);
+  }
+  useEffect(() => { const pop = () => { const next = navigation.find(n => `#${n.id}` === location.hash)?.id || 'home'; void navigate(next, undefined, false); }; window.addEventListener('popstate', pop); return () => window.removeEventListener('popstate', pop); });
+  async function setDate(date: string) { if (await drafts.leave()) setDates(v => ({ ...v, [page]: date })); }
+  const openPlan = (row?: Row) => setForm({ entity: 'plans', row, date: page === 'home' ? today : dates.plans || today });
+  const openExpense = (row?: Row) => setForm({ entity: 'expenses', row, date: page === 'home' ? today : dates.expenses || today });
+  let content;
+  if (page === 'home') content = <Dashboard today={today} navigate={(next,date) => void navigate(next,date)} onPlan={openPlan} onExpense={() => openExpense()}/>;
+  else if (page === 'plans') content = <PlansPage date={dates.plans || today} setDate={date => void setDate(date)} today={today} onForm={openPlan}/>;
+  else if (page === 'expenses') content = <ExpensesPage date={dates.expenses || today} setDate={date => void setDate(date)} onForm={openExpense}/>;
+  else if (page === 'diary') content = <DiaryPage date={dates.diary || today} setDate={date => void setDate(date)}/>;
+  else if (page === 'fitness') content = <FitnessPage date={dates.fitness || today} setDate={date => void setDate(date)} onForm={row=>setForm({entity:'workouts',row,date:dates.fitness||today})}/>;
+  else if (page === 'games') content = <GamesPage date={dates.games || today} setDate={date=>void setDate(date)} initialSessions={Boolean(dates.games)} onForm={(entity,row,gameId)=>setForm({entity,row,gameId,date:dates.games||today})}/>;
+  else content = <SettingsPage today={today} tab={settingsTab} onTabChange={setSettingsTab} onMessage={setMessage}/>;
+  const spec = form ? form.entity==='games'?gameSpec(form.row):form.entity==='game_sessions'?sessionSpec(form.date,state.tables.games,form.row,form.gameId):(form.entity==='expenses'?expenseSpec:form.entity==='workouts'?workoutSpec:planSpec)(form.date,form.row) : null;
+  return <div className="app-shell">
+    <BackgroundScene scene={scene}/>
+    <div className="workspace">
+      <header className="topbar"><a className="brand" href="#home" onClick={e => { e.preventDefault(); void navigate('home'); }}><span className="brand-mark"><Sprout/></span><span>日常之間<small>{scrolled ? selected.title : '工作與生活的留白'}</small></span></a><div className="topbar-right"><span className="offline-badge"><i/>{sync?'此裝置＋私人同步':'本機模式'}</span><div className="scene-picker"><button aria-label="背景" aria-expanded={sceneMenu} aria-controls="scene-menu" onClick={() => setSceneMenu(!sceneMenu)}><MoonStar/><span>背景</span></button>{sceneMenu && <GlassCard id="scene-menu" className="scene-picker-menu" aria-label="背景選擇">{scenes.map(({ id, label, icon: Icon }) => <button key={id} aria-pressed={scene === id} onClick={() => { setScene(id); setSceneMenu(false); }}><Icon/>{label}</button>)}</GlassCard>}</div><span className="avatar">{state.settings.display_name.slice(0, 1) || '我'}</span></div></header>
+      <main className="main-content" key={`${state.generation}-${sync?.viewEpoch || 0}`}><SyncPanel/>{message&&<div className="status-banner" role="status">{message}<button className="text-button" aria-label="關閉通知" onClick={()=>setMessage('')}>關閉</button></div>}{content}{form && spec && <RecordForm key={`${form.entity}-${form.row?.id || 'new'}`} entity={form.entity} row={form.row} spec={spec} onClose={() => setForm(null)}/>}</main>
+      <footer className="page-footer">日子慢慢過，生活好好記。<span>{sync ? '資料保存在此裝置，連線後同步至私人電腦' : '所有資料僅儲存於本機'}</span></footer>
+    </div>
+    <FloatingToolbar items={navigation} active={page} onSelect={id => void navigate(id as Page)}/>
+  </div>;
+}

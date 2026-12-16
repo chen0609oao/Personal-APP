@@ -1,0 +1,68 @@
+/* Single source of truth. All visual sizes, colors, materials and motion live here. */
+:root {
+  --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang TC", "Segoe UI", "Microsoft JhengHei", sans-serif;
+  --type-micro: .75rem; --type-caption: .8125rem; --type-label: .875rem;
+  --type-body: 1rem; --type-secondary: 1.0625rem; --type-list: 1.25rem;
+  --type-title: 2.5rem; --type-heading: 1.375rem; --type-stat: 3.5rem; --type-hero: 6rem;
+  --weight-thin: 200; --weight-light: 300; --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600; --weight-bold: 700;
+  --leading-tight: 1.1; --leading-body: 1.6; --leading-relaxed: 1.9;
+  --tracking-title: -.035em; --tracking-label: .08em;
+  --space-0: 0; --space-1: .25rem; --space-2: .5rem; --space-3: .75rem;
+  --space-4: 1rem; --space-5: 1.25rem; --space-6: 1.5rem; --space-7: 2rem;
+  --space-8: 2.5rem; --space-9: 3rem; --space-10: 4rem; --space-11: 5rem;
+  --radius-small: .75rem; --radius-control: 1rem; --radius-card: 1.5rem; --radius-large: 1.625rem; --radius-pill: 999rem;
+  --white: #fff; --text-primary: #fff; --text-secondary: rgb(255 255 255 / .82);
+  --text-tertiary: rgb(255 255 255 / .72); --text-faint: rgb(255 255 255 / .72);
+  /* Text is more opaque than decorative 55% glass labels to preserve 4.5:1 contrast. */
+  --label-decoration: rgb(255 255 255 / .55); --quiet-decoration: rgb(255 255 255 / .4);
+  --night-top: #0b0e24; --night-bottom: #1c1f45;
+  --day-top: #173f73; --day-bottom: #325a7b;
+  --sky-halo: rgb(133 150 230 / .14); --sky-cloud: rgb(213 223 255 / .12);
+  --moon-color: #f2f1df; --moon-glow: rgb(234 235 255 / .16); --sun-color: #ffe6a2;
+  --scene-scrim: rgb(3 8 24 / .12);
+  --glass-tint: rgb(16 25 54 / .6); --glass-sheen: rgb(255 255 255 / .1);
+  --glass-hover: rgb(255 255 255 / .14); --glass-border: rgb(255 255 255 / .12);
+  --glass-highlight: rgb(255 255 255 / .22); --glass-solid: #1c2946;
+  --control-tint: rgb(255 255 255 / .09); --control-active: rgb(255 255 255 / .18);
+  --input-tint: rgb(3 12 32 / .3); --dialog-tint: rgb(14 23 45 / .94);
+  --line-color: rgb(255 255 255 / .15); --track-color: rgb(255 255 255 / .15);
+  --range-start-color: #f5c242; --range-end-color: #f07a2e;
+  --danger: #ffc3b8; --danger-tint: rgb(110 31 34 / .65); --focus-color: #d6e7ff;
+  --glass-blur: 1.5rem; --toolbar-blur: 1.875rem; --cloud-blur: 2.5rem;
+  --glass-saturation: 130%; --border-width: 1px; --line-width: .5px;
+  --highlight-inset: inset 0 var(--border-width) 0 var(--glass-highlight);
+  --no-shadow: none; --backdrop-tint: rgb(3 8 24 / .6);
+  --page-max: 76rem; --page-gutter: clamp(var(--space-4), 4vw, var(--space-9));
+  --content-gap: var(--space-4); --card-padding: var(--space-4);
+  --hit-target: 2.75rem; --toolbar-button: 3.25rem; --toolbar-bottom: .75rem;
+  --toolbar-clearance: 8rem; --topbar-height: 5rem; --header-collapse-distance: 100; --heading-fade: .65; --heading-shrink: .08; --hero-collapse-distance: 400; --hero-shrink: .2;
+  --icon-size: 1.125rem; --icon-small: .875rem; --icon-large: 1.5rem; --icon-feature: 2.75rem; --icon-stroke: 1.6;
+  --avatar-size: 2.5rem; --brand-size: 2.75rem; --dot-size: .25rem;
+  --card-min-width: 15rem; --detail-min-width: 19rem; --library-width: 17rem;
+  --game-min-width: 19rem; --preview-min-width: 20rem;
+  --modal-width: 32rem; --drawer-width: 31rem; --modal-max: 94vw;
+  --textarea-height: 6rem; --diary-height: 20rem; --diary-line: 2.2rem;
+  --memo-height: 6rem; --hero-min-height: 17rem; --list-card-height: 6.875rem;
+  --hour-width: 3.75rem; --range-height: .25rem; --range-dot: .5rem;
+  --scene-star-small: 1px; --scene-star-large: 2px; --scene-star-count: 72;
+  --star-opacity-min: .3; --star-opacity-max: .9;
+  --moon-size: 6rem; --moon-top: 12%; --moon-right: 14%; --moon-shadow-offset: -1.1rem;
+  --cloud-width: 45rem; --cloud-height: 12rem; --cloud-offset: -8rem;
+  --halo-size: 65rem; --cloud-angle: -15deg;
+  --scene-duration: .6s; --motion-fast: .16s; --motion-spring: .4s;
+  --motion-entry: .5s; --motion-twinkle: 8s; --motion-spin: 1s;
+  --spring-ease: cubic-bezier(.22, 1, .36, 1); --press-scale: .96;
+  --entry-shift: .75rem; --hover-shift: -.125rem; --reduced-duration: .01ms;
+  --scene-depth: -1; --content-depth: 1; --header-depth: 10; --toolbar-depth: 20; --banner-depth: 30;
+  --compact-breakpoint: 72; --narrow-breakpoint: 48;
+  /* Existing semantic aliases keep all seven modules on this token system. */
+  --bg: var(--night-top); --panel: var(--glass-tint); --text: var(--text-primary);
+  --muted: var(--text-tertiary); --border: var(--line-color); --green: var(--text-primary);
+  --green-soft: var(--control-tint); --input: var(--input-tint); --shadow: var(--no-shadow);
+  font-family: var(--font-system); font-synthesis: none; color-scheme: dark;
+  color: var(--text); background: var(--bg); font-size: 100%;
+}
+[data-theme=dark] { --glass-tint: rgb(8 16 39 / .74); --glass-sheen: rgb(255 255 255 / .07); --input-tint: rgb(3 9 25 / .5); }
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  :root { --glass-tint: var(--glass-solid); --dialog-tint: var(--glass-solid); --text-secondary: var(--white); --text-tertiary: var(--white); --text-faint: var(--white); --glass-blur: var(--space-0); --toolbar-blur: var(--space-0); }
+}

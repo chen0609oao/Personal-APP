@@ -69,8 +69,8 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
     if (target) select(target.id);
   }
   function startGesture(event: PointerEvent<HTMLElement>) {
-    // Mobile touch uses native touch events below. Mouse and pen keep pointer capture.
-    if (event.pointerType === 'touch' || !event.isPrimary || event.button !== 0) return;
+    // Native touch events take priority, while touch pointer events also provide a fallback.
+    if (!event.isPrimary || event.button !== 0 || (event.pointerType === 'touch' && gesture.current?.kind === 'touch')) return;
     suppressClick.current = false;
     gesture.current = { kind: 'pointer', id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
   }
@@ -166,15 +166,15 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
   }
   const slotPercent = 100 / Math.max(1, items.length);
   return <div className="floating-toolbar">
+    {dragging && <span className="toolbar-drag-label" aria-hidden="true">{current?.title}</span>}
     <button className="glass-orb toolbar-home-orb" aria-label="返回首頁" onClick={() => select(items[0].id)}><Home/></button>
     <div className="toolbar-capsule">
       <div className="toolbar-current"><span>{current?.title}</span></div>
       <nav ref={navRef} className="toolbar-scrubber" aria-label="主要導覽" data-dragging={dragging} style={{ '--toolbar-count': items.length, '--toolbar-slot': `${slotPercent}%`, '--toolbar-left': `${slotPercent * position}%` } as CSSProperties}
         onPointerDown={startGesture} onPointerMove={moveGesture} onPointerUp={endGesture}
         onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}
-        onPointerLeave={event => { if (gesture.current?.kind === 'pointer' && !gesture.current.dragging) cancelGesture(event); }}
+        onPointerLeave={event => { if (event.pointerType !== 'touch' && gesture.current?.kind === 'pointer' && !gesture.current.dragging) cancelGesture(event); }}
         onClickCapture={interceptClick}>
-        {dragging && <span className="toolbar-drag-label" aria-hidden="true">{current?.title}</span>}
         {items.map(({ id, title, icon: Icon }, index) => <button key={id} type="button" className={`toolbar-item ${id === active ? 'active' : ''} ${index === highlightedIndex ? 'highlighted' : ''}`} aria-label={title} title={title} aria-current={id === active ? 'page' : undefined} onClick={() => select(id)}><Icon/><span className="page-dot"/></button>)}
       </nav>
     </div>

@@ -49,9 +49,9 @@ export function App() {
   const {layout}=useTools();
   const enabled=layout.filter(t=>t.enabled).map(t=>t.id);
   const visibleNavigation=[fixedHome,...enabled.map(id=>toolCatalog.find(t=>t.id===id)!),fixedSettings];
-  const resolvePage=()=>visibleNavigation.find(n=>`#${n.id}`===(location.hash==='#calendar'?'#plans':location.hash))?.id||'home';
+  const resolvePage=()=>visibleNavigation.find(n=>`#${n.id}`===(['#calendar','#shopping'].includes(location.hash)?'#plans':location.hash))?.id||'home';
   const [page,setPage]=useState<Page>(resolvePage);
-  useEffect(()=>{if(location.hash==='#calendar')history.replaceState(null,'',`#${page}`);},[page]);
+  useEffect(()=>{if(['#calendar','#shopping'].includes(location.hash))history.replaceState(null,'',`#${page}`);},[page]);
   const [dates, setDates] = useState<Record<string, string>>({});
   const [settingsTab,setSettingsTab]=useState<'stats'|'settings'|'tools'>('stats'),[message,setMessage]=useState('');
   const [form, setForm] = useState<{ entity: Entity; row?: Row; date: string; gameId?: string } | null>(null);

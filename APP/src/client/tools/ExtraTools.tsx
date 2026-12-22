@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Plus, Pencil, Trash2, Check, Circle, Search, CalendarDays, ChevronLeft, ChevronRight, ArrowUpRight, Camera } from 'lucide-react';
+import { Plus, Pencil, Trash2, Check, Circle, Search, CalendarDays, ChevronLeft, ChevronRight, ArrowUpRight, Camera, ShoppingCart } from 'lucide-react';
 import { GlassCard } from '../design/components';
+import {SwipeSegments} from '../design/SwipeSegments';
 import { PageHeading, Empty, Modal, ErrorNotice, useAsk, DateNav, FormInput } from '../components/common';
 import { useData } from '../data/context';
 import { localDate, shiftDate, str } from '../../shared/domain';
@@ -20,7 +21,7 @@ export const recordsConfig:Record<Exclude<RecordTool,'focus'>,Config>={
   goals:{title:'目標管理',subtitle:'把想完成的事，拆成看得見的進度。',singular:'目標',fields:[title('目標名稱'),number('target','目標數量',true,1,.01),number('current','目前進度',true,0,.01),{key:'unit',label:'單位',placeholder:'例如次、頁、公里',initial:'次'},date('目標期限','date',false),note()]},
   reading:{title:'閱讀紀錄',subtitle:'把讀過的書與想讀的書整理在一起。',singular:'書籍',fields:[title('書名'),{key:'author',label:'作者'},number('total','總頁數',false,1),number('current','已讀頁數',true),choice('status','閱讀狀態',['想讀','閱讀中','已讀完']),note('心得或摘記')]},
   sleep:{title:'睡眠紀錄',subtitle:'記下休息的時間與自己的感受。',singular:'睡眠紀錄',fields:[date('入睡日期'),{key:'bedtime',label:'入睡時間',type:'time',required:true,initial:'23:00'},{key:'wake',label:'起床時間',type:'time',required:true,initial:'07:00'},choice('quality','睡眠感受',['普通','良好','很好','不佳']),note()]},
-  shopping:{title:'購物清單',subtitle:'把需要買的東西記下來。',singular:'物品',fields:[title('物品名稱'),number('quantity','數量',true,1),choice('category','分類',['日用品','食品','文具','衣物','電子用品','其他']),note()]},
+  shopping:{title:'購物清單',subtitle:'把需要買的東西記下來。',singular:'物品',fields:[title('物品名稱'),number('quantity','數量',true,1),choice('category','分類',['日用品','食品','文具','衣物','電子用品','其他']),date('預計購買日期','date',false),{key:'time',label:'預計購買時間（選填）',type:'time'},note()]},
   countdown:{title:'重要日子',subtitle:'記得值得期待與紀念的那一天。',singular:'重要日子',fields:[title('名稱'),date(),{key:'annual',label:'每年重複（生日、紀念日）',type:'checkbox'},note()]},
   album:{title:'生活相簿',subtitle:'把想留下的記憶收進相簿。',singular:'照片',fields:[title('照片名稱'),date(),{key:'image',label:'選擇照片',type:'photo',required:true},note('照片故事')]},
   travel:{title:'旅行紀錄',subtitle:'收藏走過的地方與沿途的故事。',singular:'旅行',fields:[title('旅行名稱'),{key:'location',label:'旅遊地點',required:true},date('出發日期'),date('結束日期','end',false),choice('status','旅行狀態',['計劃中','旅行中','已完成']),note('行程或旅遊心得')]},
@@ -42,7 +43,7 @@ async function photoData(file:File):Promise<string>{
   }finally{URL.revokeObjectURL(url);}
 }
 function RecordEditor({tool,editing,today,onClose}:{tool:Editable;editing?:ToolRecord;today:string;onClose:()=>void}){
-  const config=recordsConfig[tool],tools=useTools(),[fields,setFields]=useState(()=>initialFields(config,today,editing)),[error,setError]=useState(''),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false);
+  const config=recordsConfig[tool],tools=useTools(),[fields,setFields]=useState(()=>initialFields(config,today,editing)),[error,setError]=useState(''),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[scheduled,setScheduled]=useState(Boolean(editing?.fields.date));
   function change(key:string,value:Value){setFields(prev=>({...prev,[key]:value}));}
   async function submit(event:FormEvent){event.preventDefault();setError('');setBusy(true);try{
     const result={...fields};
@@ -55,12 +56,20 @@ function RecordEditor({tool,editing,today,onClose}:{tool:Editable;editing?:ToolR
     if(tool==='calendar'&&result.date==='')throw Error('請填寫行程日期。');
     if(tool==='reading'&&result.total!==''&&Number(result.current)>Number(result.total))throw Error('已讀頁數不可超過總頁數。');
     if(tool==='habits'&&!Array.isArray(result.checks))result.checks=[];
-    if(tool==='shopping'&&typeof result.done!=='boolean')result.done=false;
+    if(tool==='shopping'){
+      if(scheduled&&!result.date)throw Error('請選擇預計購買日期，或取消安排購買時間。');
+      if(!scheduled){result.date='';result.time='';}
+      if(typeof result.done!=='boolean')result.done=false;
+    }
     await tools.save(tool,result,editing);onClose();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   async function selectPhoto(file?:File){if(!file)return;setPhotoBusy(true);setError('');try{change('image',await photoData(file));}catch(e){setError('無法處理照片，請嘗試 JPG 或 PNG。'+(e as Error).message);}finally{setPhotoBusy(false);}}
   return <Modal title={(editing?'編輯':'新增')+config.singular} onClose={()=>{if(!busy&&!photoBusy)onClose();}}><form className="extra-record-form" onSubmit={e=>void submit(e)}><div className="modal-body tool-editor-fields"><ErrorNotice error={error}/>{config.fields.map(f=>{
     const v=fields[f.key]??'';
+    if(tool==='shopping'&&(f.key==='date'||f.key==='time')){
+      if(f.key==='date')return <div className="shopping-schedule-fields" key={f.key}><label className="tool-checkbox-field"><input type="checkbox" checked={scheduled} onChange={event=>{const checked=event.target.checked;setScheduled(checked);setFields(prev=>({...prev,date:checked?(prev.date||today):'',time:checked?prev.time||'':''}));}}/>安排購買日期與時間</label>{scheduled&&<label className="field">預計購買日期 *<FormInput type="date" aria-label="預計購買日期" required min="1900-01-01" max="2200-12-31" value={String(v)} onChange={event=>change('date',event.target.value)}/></label>}</div>;
+      if(!scheduled)return null;
+    }
     if(f.type==='checkbox')return <label key={f.key} className="tool-checkbox-field"><input type="checkbox" checked={Boolean(v)} onChange={e=>change(f.key,e.target.checked)}/>{f.label}</label>;
     if(f.type==='photo')return <label className="field" key={f.key}>{f.label}{typeof v==='string'&&v.startsWith('data:image/')&&<img className="tool-photo-preview" src={v} alt="照片預覽"/>}<input type="file" accept="image/*" aria-label={f.label} onChange={e=>void selectPhoto(e.target.files?.[0])}/><small className="subtle">{photoBusy?'正在處理照片…':'照片會縮至最長邊 1600 像素，只儲存於此裝置。'}</small></label>;
     return <label className="field" key={f.key}>{f.label}{f.required?' *':''}{f.type==='textarea'?<textarea rows={4} maxLength={20000} value={String(v)} required={f.required} onChange={e=>change(f.key,e.target.value)}/>:f.type==='select'?<select value={String(v)} onChange={e=>change(f.key,e.target.value)}>{f.options?.map(option=><option key={option}>{option}</option>)}</select>:<FormInput type={f.type??'text'} aria-label={f.label} required={f.required} min={f.type==='date'?'1900-01-01':f.min} max={f.type==='date'?'2200-12-31':f.max} step={f.step} placeholder={f.placeholder} value={String(v)} maxLength={f.type==='text'||!f.type?200:undefined} onChange={e=>change(f.key,e.target.value)}/>}</label>;
@@ -114,7 +123,7 @@ export function ExtraRecordsPage({tool,today}:{tool:Editable;today:string}){
 // One shared calendar for the home dashboard and the planning page.
 export function PlanningCalendar({today,date,onDate}:{today:string;date:string;onDate:(date:string)=>void}){
   const tools=useTools(),data=useData();
-  const events=tools.records.filter(r=>r.tool==='calendar'),plans=data.state.tables.plans;
+  const events=tools.records.filter(r=>r.tool==='calendar'||r.tool==='shopping'),plans=data.state.tables.plans;
   const month=date.slice(0,7),first=new Date(month+'-01T12:00:00'),offset=first.getDay();
   const cells=Array.from({length:Math.ceil((offset+new Date(first.getFullYear(),first.getMonth()+1,0).getDate())/7)*7},(_,i)=>shiftDate(month+'-01',i-offset));
   function step(n:number){const d=new Date(first.getFullYear(),first.getMonth()+n,1,12);onDate(localDate(d));}
@@ -130,5 +139,29 @@ export function CalendarEvents({today,date}:{today:string;date:string}){
   return <div className="calendar-events"><div className="panel-head calendar-agenda-head"><h3>行程與約會 <span className="count-badge">{selectedEvents.length}</span></h3><button type="button" className="text-button" disabled={!tools.ready} onClick={()=>setEditor('new')}><Plus/>新增行程</button></div><ErrorNotice error={error||tools.error}/>
     {selectedEvents.length===0?<p className="subtle calendar-empty">這天沒有行程或約會。</p>:<div className="tool-record-list">{selectedEvents.map(row=><article className="tool-record" key={row.id}><div className="tool-record-header"><h3>{fieldText(row,'title')}</h3><div className="tool-record-actions"><button type="button" className="icon-button" aria-label={'編輯行程 '+fieldText(row,'title')} onClick={()=>setEditor(row)}><Pencil/></button><button type="button" className="icon-button" aria-label={'刪除行程 '+fieldText(row,'title')} onClick={()=>void remove(row)}><Trash2/></button></div></div><RowDetails tool="calendar" row={row} today={today}/>{fieldText(row,'note')&&<p className="tool-record-note">{fieldText(row,'note')}</p>}</article>)}</div>}
     {editor&&<RecordEditor tool="calendar" today={date} editing={editor==='new'?undefined:editor} onClose={()=>setEditor(null)}/>}
+  </div>;
+}
+
+/** Only scheduled purchases are included in daily and period completion. */
+export function addShoppingProgress<T extends {plans:number;completed:number;completion:number|null}>(base:T,records:ToolRecord[],start:string,end:string):T{
+  const purchases=records.filter(r=>r.tool==='shopping'&&fieldText(r,'date')!==''&&fieldText(r,'date')>=start&&fieldText(r,'date')<=end);
+  const plans=base.plans+purchases.length,completed=base.completed+purchases.filter(r=>r.fields.done===true).length;
+  return {...base,plans,completed,completion:plans?Math.round(completed/plans*100):null};
+}
+export function ShoppingAgenda({date,compact=false}:{date:string;compact?:boolean}){
+  const tools=useTools(),ask=useAsk(),[scope,setScope]=useState<'day'|'all'>('day'),[status,setStatus]=useState<'全部'|'待購買'|'已購買'>('全部'),[query,setQuery]=useState(''),[editor,setEditor]=useState<ToolRecord|'new'|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState<string|null>(null);
+  const purchases=tools.records.filter(r=>r.tool==='shopping');
+  const scoped=purchases.filter(r=>scope==='all'||fieldText(r,'date')===date||!fieldText(r,'date'));
+  const visible=scoped.filter(r=>(status==='全部'||(status==='已購買')===Boolean(r.fields.done))&&(!query.trim()||[fieldText(r,'title'),fieldText(r,'category'),fieldText(r,'note')].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())))).sort((a,b)=>Number(Boolean(a.fields.done))-Number(Boolean(b.fields.done))||fieldText(a,'date').localeCompare(fieldText(b,'date'))||fieldText(a,'time').localeCompare(fieldText(b,'time')));
+  const groups=[{label:scope==='all'?'已安排購買日期':'當日購物',rows:visible.filter(r=>fieldText(r,'date'))},{label:'未安排日期',rows:visible.filter(r=>!fieldText(r,'date'))}];
+  async function toggle(row:ToolRecord){setBusy(row.id);setError('');try{await tools.save('shopping',{...row.fields,done:!row.fields.done},row);}catch(e){setError((e as Error).message);}finally{setBusy(null);}}
+  async function remove(row:ToolRecord){if(!await ask({title:'刪除購物物品？',message:'「'+fieldText(row,'title')+'」將從購物清單移除。',confirm:'刪除',danger:true}))return;setBusy(row.id);try{await tools.remove(row.id);}catch(e){setError((e as Error).message);}finally{setBusy(null);}}
+  return <div className="shopping-agenda"><div className="panel-head calendar-agenda-head"><div><h3><ShoppingCart/>購物清單 <span className="count-badge">{scoped.filter(r=>!r.fields.done).length}</span></h3><span className="subtle">安排採買日期，也能隨手記下待購物品。</span></div><button type="button" className="text-button" disabled={!tools.ready} onClick={()=>setEditor('new')}><Plus/>新增物品</button></div>
+    <div className="shopping-filters"><SwipeSegments<'day'|'all'> label="購物清單日期範圍" value={scope} onChange={setScope} options={[{value:'day',label:'當日與未安排'},{value:'all',label:'全部物品'}]}/>{!compact&&<><label className="search-capsule"><Search/><input aria-label="搜尋購物物品" placeholder="搜尋物品" value={query} onChange={e=>setQuery(e.target.value)}/></label><select aria-label="購物狀態" value={status} onChange={e=>setStatus(e.target.value as typeof status)}>{['全部','待購買','已購買'].map(v=><option key={v}>{v}</option>)}</select></>}</div>
+    <ErrorNotice error={error||tools.error}/>{visible.length===0?<p className="subtle calendar-empty">{tools.ready?'沒有符合的購物物品。':'讀取購物清單中…'}</p>:groups.filter(g=>g.rows.length>0).map(g=><div className="shopping-group" key={g.label}><div className="list-section-label">{g.label}</div>{g.rows.map(r=><article className={'list-row plan-row shopping-row '+(r.fields.done?'completed':'')} key={r.id}>
+      <input className="plan-check" type="checkbox" checked={Boolean(r.fields.done)} disabled={busy===r.id} aria-label={(r.fields.done?'取消購買完成 ':'完成購買 ')+fieldText(r,'title')} onChange={()=>void toggle(r)}/>
+      <div className="row-main"><button type="button" className="plan-title" onClick={()=>setEditor(r)}>{fieldText(r,'title')}</button><div className="row-sub">{fieldText(r,'category')} · {fieldNumber(r,'quantity')} 件{fieldText(r,'date')?' · '+fieldText(r,'date'):''}{fieldText(r,'time')?' '+fieldText(r,'time'):''}</div>{fieldText(r,'note')&&<div className="row-sub">{fieldText(r,'note')}</div>}</div>
+      <div className="row-actions"><button type="button" className="icon-button" aria-label={'編輯物品 '+fieldText(r,'title')} onClick={()=>setEditor(r)}><Pencil/></button><button type="button" className="icon-button" aria-label={'刪除物品 '+fieldText(r,'title')} disabled={busy===r.id} onClick={()=>void remove(r)}><Trash2/></button></div></article>)}</div>)}
+    {editor&&<RecordEditor tool="shopping" today={date} editing={editor==='new'?undefined:editor} onClose={()=>setEditor(null)}/>}
   </div>;
 }

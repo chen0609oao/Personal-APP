@@ -1,7 +1,7 @@
 import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, CalendarDays, StickyNote, ListChecks, Timer, Target, BookOpen, Moon, ShoppingCart, Hourglass, Camera, Plane, PiggyBank } from 'lucide-react';
 
 export const toolCatalog = [
-  {id:'plans',title:'今日規劃',icon:CalendarCheck2,description:'行事曆、行程與每日計畫'},
+  {id:'plans',title:'今日規劃',icon:CalendarCheck2,description:'行事曆、待辦與購物清單'},
   {id:'expenses',title:'今日開銷',icon:Wallet,description:'消費紀錄與支出統計'},
   {id:'diary',title:'日記',icon:NotebookPen,description:'心情、日記與生活紀錄'},
   {id:'fitness',title:'健身打卡',icon:Dumbbell,description:'運動內容與時間'},
@@ -12,7 +12,6 @@ export const toolCatalog = [
   {id:'goals',title:'目標管理',icon:Target,description:'目標、期限與完成進度'},
   {id:'reading',title:'閱讀紀錄',icon:BookOpen,description:'書單、頁數與閱讀心得'},
   {id:'sleep',title:'睡眠紀錄',icon:Moon,description:'就寢與起床時間'},
-  {id:'shopping',title:'購物清單',icon:ShoppingCart,description:'待購物品及分類'},
   {id:'countdown',title:'重要日子',icon:Hourglass,description:'紀念日、生日及倒數'},
   {id:'album',title:'生活相簿',icon:Camera,description:'生活照片及回憶'},
   {id:'travel',title:'旅行紀錄',icon:Plane,description:'旅行地點、日期及行程'},
@@ -30,17 +29,17 @@ export const layoutKey='personal-life-tools-layout-v1';
 export function normalizeLayout(input:unknown):ToolOption[]{
   const defaults=defaultLayout(),ids=new Set(defaults.map(t=>t.id));
   if(!Array.isArray(input))return defaults;
-  // Older versions stored calendar and plans separately. Merge their visibility
-  // without touching records; retain the active tool's preferred navigation slot.
-  const oldPlan=input.find(item=>item?.id==='plans'&&typeof item.enabled==='boolean');
-  const oldCalendar=input.find(item=>item?.id==='calendar'&&typeof item.enabled==='boolean');
-  const useCalendarSlot=Boolean(oldCalendar&&(!oldPlan||(!oldPlan.enabled&&oldCalendar.enabled)));
-  const planEnabled=Boolean(oldPlan?.enabled||oldCalendar?.enabled);
+  // Calendar and shopping records are retained, but their navigation entries
+  // migrate into the planning tool. Keep the enabled planning slot where possible.
+  const mergedIds=['plans','calendar','shopping'];
+  const merged=input.filter(item=>item&&mergedIds.includes(item.id)&&typeof item.enabled==='boolean');
+  const anchor=merged.find(item=>item.id==='plans'&&item.enabled)||merged.find(item=>item.enabled)||merged.find(item=>item.id==='plans')||merged[0];
+  const planEnabled=merged.some(item=>item.enabled);
   const seen=new Set<ToolId>(),result:ToolOption[]=[];
   for(const item of input){
     if(!item||typeof item.enabled!=='boolean')continue;
-    if(item.id==='calendar'&&!useCalendarSlot||item.id==='plans'&&useCalendarSlot)continue;
-    const id=item.id==='calendar'?'plans':item.id;
+    if(mergedIds.includes(item.id)&&item!==anchor)continue;
+    const id=mergedIds.includes(item.id)?'plans':item.id;
     if(!ids.has(id)||seen.has(id))continue;
     seen.add(id);result.push({id,enabled:id==='plans'?planEnabled:item.enabled});
   }

@@ -223,3 +223,17 @@
 .planning-calendar .calendar-day[data-today=true][aria-pressed=true]{
   background:#ffdda0;border-color:#b97520;box-shadow:inset 0 0 0 1.5px #b97520;
 }
+
+/* Shopping is a nested checklist in the shared planning agenda. */
+.shopping-agenda{margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--border);min-width:0}
+.shopping-agenda h3{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.shopping-agenda h3 svg{width:1.1rem;height:1.1rem}
+.shopping-filters{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin:.6rem 0;min-width:0}
+.shopping-filters .swipe-segmented{max-width:100%;flex-shrink:0}
+.shopping-filters .search-capsule{flex:1 1 9rem;min-width:0}
+.shopping-filters select{width:auto;min-width:0;max-width:100%}
+.shopping-group+.shopping-group{margin-top:.8rem}
+.shopping-row .row-sub{white-space:normal;overflow-wrap:anywhere}
+.shopping-row .row-main{min-width:0}
+.shopping-schedule-fields{display:grid;gap:.6rem;min-width:0}
+@media(max-width:480px){.shopping-filters .search-capsule{flex:1 1 100%}.shopping-filters .swipe-segmented{max-width:100%}.shopping-row .row-actions{gap:.15rem}.shopping-row .row-actions .icon-button{min-width:0;width:2.1rem;height:2.1rem;padding:.2rem}}

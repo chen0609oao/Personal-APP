@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode, type CSSProperties, type ComponentPropsWithoutRef, type HTMLAttributes } from 'react';
+import { useEffect, useState, useRef, type ReactNode, type CSSProperties, type ComponentPropsWithoutRef, type HTMLAttributes, type PointerEvent, type MouseEvent } from 'react';
 import { Home, List, Search, MoonStar, Sun, X } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import { rangeGeometry, starField } from './geometry';
@@ -27,13 +27,84 @@ export function RangeBar({ min, max, low, high, current, label }: { min: number;
 export type ToolbarItem = { id: string; title: string; icon: React.ComponentType<{ className?: string }> };
 export function FloatingToolbar({ items, active, onSelect }: { items: readonly ToolbarItem[]; active: string; onSelect: (id: string) => void }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close); }, []);
-  const current = items.find(item => item.id === active);
+  const [dragPosition, setDragPosition] = useState<number | null>(null);
+  const gesture = useRef<{ pointerId: number; x: number; y: number; dragging: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const activeIndex = Math.max(0, items.findIndex(item => item.id === active));
+  const position = dragPosition ?? activeIndex;
+  const highlightedIndex = Math.max(0, Math.min(items.length - 1, Math.round(position)));
+  const current = items[highlightedIndex];
+  const dragging = dragPosition !== null;
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setOpen(false); gesture.current = null; setDragPosition(null); }
+    };
+    window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close);
+  }, []);
+  function select(id: string) {
+    if (id !== active) onSelect(id);
+  }
+  function positionAt(event: PointerEvent<HTMLElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || !items.length) return activeIndex;
+    const normal = (event.clientX - rect.left) / rect.width * items.length - 0.5;
+    return Math.max(0, Math.min(items.length - 1, normal));
+  }
+  function startGesture(event: PointerEvent<HTMLElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick.current = false;
+    gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+  }
+  function moveGesture(event: PointerEvent<HTMLElement>) {
+    const g = gesture.current;
+    if (!g || g.pointerId !== event.pointerId) return;
+    const dx = Math.abs(event.clientX - g.x), dy = Math.abs(event.clientY - g.y);
+    if (!g.dragging) {
+      if (dy >= 10 && dy > dx) { gesture.current = null; return; }
+      if (dx < 6 || dx <= dy) return;
+      g.dragging = true;
+      setOpen(false);
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional on older browsers */ }
+    }
+    event.preventDefault();
+    setDragPosition(positionAt(event));
+  }
+  function endGesture(event: PointerEvent<HTMLElement>) {
+    const g = gesture.current;
+    if (!g || g.pointerId !== event.pointerId) return;
+    gesture.current = null;
+    if (!g.dragging) return; // Normal taps retain the button's native click.
+    suppressClick.current = true;
+    event.preventDefault();
+    const target = items[Math.round(positionAt(event))];
+    setDragPosition(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (target) select(target.id);
+  }
+  function cancelGesture(event: PointerEvent<HTMLElement>) {
+    if (gesture.current?.pointerId !== event.pointerId) return;
+    gesture.current = null; setDragPosition(null);
+  }
+  function interceptClick(event: MouseEvent<HTMLElement>) {
+    if (suppressClick.current && event.detail !== 0) {
+      suppressClick.current = false; event.preventDefault(); event.stopPropagation();
+    }
+  }
   return <div className="floating-toolbar">
-    <button className="glass-orb" aria-label="返回首頁" onClick={() => onSelect(items[0].id)}><Home/></button>
-    <div className="toolbar-capsule"><div className="toolbar-current"><span>{current?.title}</span></div><nav aria-label="主要導覽">{items.map(({ id, title, icon: Icon }) => <button key={id} className={`toolbar-item ${id === active ? 'active' : ''}`} aria-label={title} title={title} aria-current={id === active ? 'page' : undefined} onClick={() => onSelect(id)}><Icon/><span className="page-dot"/></button>)}</nav></div>
+    <button className="glass-orb toolbar-home-orb" aria-label="返回首頁" onClick={() => select(items[0].id)}><Home/></button>
+    <div className="toolbar-capsule">
+      <div className="toolbar-current"><span>{current?.title}</span></div>
+      <nav className="toolbar-scrubber" aria-label="主要導覽" data-dragging={dragging} style={{ '--toolbar-count': items.length, '--toolbar-position': position } as CSSProperties}
+        onPointerDown={startGesture} onPointerMove={moveGesture} onPointerUp={endGesture}
+        onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}
+        onPointerLeave={event => { if (!gesture.current?.dragging) cancelGesture(event); }}
+        onClickCapture={interceptClick}>
+        {dragging && <span className="toolbar-drag-label" aria-hidden="true">{current?.title}</span>}
+        {items.map(({ id, title, icon: Icon }, index) => <button key={id} type="button" className={`toolbar-item ${id === active ? 'active' : ''} ${index === highlightedIndex ? 'highlighted' : ''}`} aria-label={title} title={title} aria-current={id === active ? 'page' : undefined} onClick={() => select(id)}><Icon/><span className="page-dot"/></button>)}
+      </nav>
+    </div>
     <button className="glass-orb" aria-label="頁面清單" aria-expanded={open} aria-controls="page-menu" onClick={() => setOpen(!open)}>{open ? <X/> : <List/>}</button>
-    {open && <div id="page-menu" className="page-menu glass-card" role="menu" aria-label="所有頁面">{items.map(({ id, title, icon: Icon }) => <button key={id} role="menuitem" onClick={() => { setOpen(false); onSelect(id); }}><Icon/>{title}</button>)}</div>}
+    {open && <div id="page-menu" className="page-menu glass-card" role="menu" aria-label="所有頁面">{items.map(({ id, title, icon: Icon }) => <button key={id} role="menuitem" onClick={() => { setOpen(false); select(id); }}><Icon/>{title}</button>)}</div>}
   </div>;
 }
 

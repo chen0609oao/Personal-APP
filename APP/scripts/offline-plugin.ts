@@ -8,13 +8,15 @@ export function offlinePlugin(): Plugin {
     const compatibility: string[] = [];
     const entry = Object.values(bundle).find(item => item.type === 'chunk' && item.isEntry);
     const stylesheet = Object.values(bundle).find(item => item.type === 'asset' && item.fileName.startsWith('assets/') && item.fileName.endsWith('.css'));
-    const oldEntry = 'assets/index--bCXbiV9.js';
-    const oldStyle = 'assets/index-DDzN5nhH.css';
-    if (entry && !bundle[oldEntry]) {
+    const oldEntries = ['assets/index--bCXbiV9.js', 'assets/index-Ds6NcpQT.js'];
+    const oldStyles = ['assets/index-DDzN5nhH.css', 'assets/index-CPHrydO8.css'];
+    if (entry) for (const oldEntry of oldEntries) {
+      if (bundle[oldEntry]) continue;
       this.emitFile({ type: 'asset', fileName: oldEntry, source: 'import ' + JSON.stringify('./' + entry.fileName.split('/').pop()) + ';\n' });
       compatibility.push(oldEntry);
     }
-    if (stylesheet?.type === 'asset' && !bundle[oldStyle]) {
+    if (stylesheet?.type === 'asset') for (const oldStyle of oldStyles) {
+      if (bundle[oldStyle]) continue;
       this.emitFile({ type: 'asset', fileName: oldStyle, source: stylesheet.source });
       compatibility.push(oldStyle);
     }

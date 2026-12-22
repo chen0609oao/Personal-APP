@@ -6,3 +6,47 @@
 .segmented{display:flex;gap:var(--space-1);background:var(--input-tint);border:var(--border-width) solid var(--glass-border);border-radius:var(--radius-pill);padding:var(--space-1);width:max-content;max-width:100%}.segmented button{border-color:transparent;background:transparent;padding:var(--space-2) var(--space-4);color:var(--text-secondary);font-size:var(--type-label)}.segmented .selected{background:var(--control-active);color:var(--white)}.section-gap{margin-top:var(--content-gap)}.stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--content-gap)}.stat-value{font-size:var(--type-stat);letter-spacing:var(--tracking-title);font-weight:var(--weight-light);margin:var(--space-3) 0 var(--space-2);font-variant-numeric:tabular-nums;line-height:var(--leading-tight);overflow-wrap:anywhere}.stat-label{font-size:var(--type-label);color:var(--muted)}.tag{font-size:var(--type-caption);border-radius:var(--radius-pill);background:var(--control-tint);color:var(--text-secondary);padding:var(--space-1) var(--space-3);white-space:nowrap}.list-row{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4) 0;border-bottom:var(--line-width) solid var(--border)}.list-row:last-child{border-bottom:0}.row-main{flex:1;min-width:0}.row-title{font-size:var(--type-list);overflow-wrap:anywhere;font-weight:var(--weight-medium)}.row-sub{font-size:var(--type-label);color:var(--muted);margin-top:var(--space-1);overflow-wrap:anywhere}.row-actions{display:flex;gap:var(--space-1);flex-shrink:0}.row-actions button{color:var(--text-secondary)}.list-row .amount{font-size:var(--type-list);font-weight:var(--weight-medium);font-variant-numeric:tabular-nums}.divider{border-top:var(--line-width) solid var(--border);margin:var(--space-5) 0}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-5);flex-wrap:wrap}.filter-select{border:var(--border-width) solid var(--glass-border);padding:var(--space-2) var(--space-4);background:var(--input-tint);border-radius:var(--radius-pill);min-height:var(--hit-target);font-size:var(--type-label)}.subtle{font-size:var(--type-caption);color:var(--muted)}.wrap-path{overflow-wrap:anywhere;font-family:monospace;font-size:var(--type-label)}.section-title{font-size:var(--type-label);font-weight:var(--weight-semibold);margin:0 0 var(--space-3)}.status-banner{padding:var(--space-3) var(--space-4);border:var(--border-width) solid var(--glass-border);border-radius:var(--radius-control);background:var(--glass-tint);font-size:var(--type-label);margin-bottom:var(--space-5);display:flex;align-items:center;justify-content:space-between;gap:var(--space-4)}.external-change{position:fixed;z-index:var(--banner-depth);top:0;left:0;right:0;padding:var(--space-4) var(--page-gutter);background:var(--glass-solid);border-bottom:var(--border-width) solid var(--glass-border);display:flex;align-items:center;justify-content:space-between;gap:var(--space-5)}.external-change strong,.external-change span{display:block}.external-change span{font-size:var(--type-label);color:var(--text-secondary);margin-top:var(--space-1)}.external-change button{white-space:nowrap}.sr-only{position:absolute;width:var(--border-width);height:var(--border-width);padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 .sync-panel{padding:var(--card-padding);margin-bottom:var(--space-5);overflow-wrap:anywhere}.sync-panel p{margin:var(--space-2) 0}.sync-summary,.sync-actions{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap}.sync-summary strong{font-size:var(--type-label)}.sync-actions{justify-content:flex-start}.sync-panel>.text-button{display:block;white-space:normal;text-align:left}
+
+/* Centered dialogs: one vertically scrolling content area, with actions always visible. */
+.modal:not(.drawer){
+  --modal-gap:clamp(8px,3vw,16px);
+  --modal-safe-top:max(var(--modal-gap),env(safe-area-inset-top,0px));
+  --modal-safe-bottom:max(var(--modal-gap),env(safe-area-inset-bottom,0px));
+  --modal-safe-left:max(var(--modal-gap),env(safe-area-inset-left,0px));
+  --modal-safe-right:max(var(--modal-gap),env(safe-area-inset-right,0px));
+  position:fixed;
+  inset:auto;
+  margin:0;
+  left:calc(var(--modal-center-x,50%) + (var(--modal-safe-left) - var(--modal-safe-right))/2);
+  top:calc(var(--modal-center-y,50%) + (var(--modal-safe-top) - var(--modal-safe-bottom))/2);
+  transform:translate(-50%,-50%);
+  width:min(var(--modal-width),calc(var(--modal-view-width,100vw) - var(--modal-safe-left) - var(--modal-safe-right)));
+  max-width:100%;
+  min-width:0;
+  height:auto;
+  max-height:calc(var(--modal-view-height,100dvh) - var(--modal-safe-top) - var(--modal-safe-bottom));
+  overflow:hidden;
+  overscroll-behavior:contain;
+  touch-action:pan-y pinch-zoom;
+}
+.modal:not(.drawer)[open]{display:flex;flex-direction:column}
+.modal:not(.drawer) .modal-head{flex:0 0 auto;min-width:0;gap:var(--space-3)}
+.modal:not(.drawer) .modal-head h2{min-width:0;overflow-wrap:anywhere}
+.modal:not(.drawer) .modal-head button{flex:0 0 auto}
+.modal:not(.drawer) .modal-form{display:flex;flex-direction:column;min-height:0;min-width:0;flex:1 1 auto;overflow:hidden}
+.modal:not(.drawer) .modal-body{flex:1 1 auto;min-height:0;min-width:0;max-width:100%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y pinch-zoom;overflow-wrap:anywhere}
+.modal:not(.drawer) .modal-actions{flex:0 0 auto;min-width:0;max-width:100%}
+.modal:not(.drawer) .modal-actions button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.modal:not(.drawer) .field,.modal:not(.drawer) .field>*{min-width:0;max-width:100%}
+.modal:not(.drawer) .field input,.modal:not(.drawer) .field select,.modal:not(.drawer) .field textarea{display:block;box-sizing:border-box;min-width:0;max-width:100%;width:100%}
+.modal:not(.drawer) input::-webkit-date-and-time-value{text-align:left;min-width:0}
+html:has(.modal[open]){overflow:hidden;overscroll-behavior:none}
+@media(max-width:48rem){
+  .modal:not(.drawer) .modal-head,.modal:not(.drawer) .modal-body{padding:var(--space-4)}
+  .modal:not(.drawer) .modal-actions{padding:var(--space-3) var(--space-4)}
+  .modal:not(.drawer) .form-stack{gap:var(--space-4)}
+  .modal:not(.drawer) .record-form .modal-actions{flex-wrap:nowrap}
+  .modal:not(.drawer) .record-form .modal-actions button{flex:1 1 0;min-width:0}
+  /* Safari zooms inputs smaller than 16px; prevent unexpected sideways panning on focus. */
+  .modal:not(.drawer) input,.modal:not(.drawer) select,.modal:not(.drawer) textarea{font-size:max(16px,1rem)}
+}

@@ -8,8 +8,8 @@ export function offlinePlugin(): Plugin {
     const compatibility: string[] = [];
     const entry = Object.values(bundle).find(item => item.type === 'chunk' && item.isEntry);
     const stylesheet = Object.values(bundle).find(item => item.type === 'asset' && item.fileName.startsWith('assets/') && item.fileName.endsWith('.css'));
-    const oldEntries = ['assets/index--bCXbiV9.js', 'assets/index-Ds6NcpQT.js'];
-    const oldStyles = ['assets/index-DDzN5nhH.css', 'assets/index-CPHrydO8.css'];
+    const oldEntries = ['assets/index--bCXbiV9.js', 'assets/index-Ds6NcpQT.js', 'assets/index-RNL8mnD9.js'];
+    const oldStyles = ['assets/index-DDzN5nhH.css', 'assets/index-CPHrydO8.css', 'assets/index-5C1PZBjz.css'];
     if (entry) for (const oldEntry of oldEntries) {
       if (bundle[oldEntry]) continue;
       this.emitFile({ type: 'asset', fileName: oldEntry, source: 'import ' + JSON.stringify('./' + entry.fileName.split('/').pop()) + ';\n' });
@@ -20,12 +20,19 @@ export function offlinePlugin(): Plugin {
       this.emitFile({ type: 'asset', fileName: oldStyle, source: stylesheet.source });
       compatibility.push(oldStyle);
     }
-    const files = [...new Set(['','index.html','manifest.webmanifest','app-icon.svg', ...Object.keys(bundle).filter(name => !name.endsWith('.map')), ...compatibility].map(name => base + name))];
-    const version = createHash('sha256').update('network-first-shell-v2').update(Object.values(bundle).map(item => item.type === 'chunk' ? item.code : String(item.source)).join('')).digest('hex').slice(0, 16);
+    // A fresh entry URL lets Safari bypass older app shells without changing the origin or user data.
+    const shell = bundle['index.html'];
+    if (shell?.type === 'asset') {
+      this.emitFile({ type: 'asset', fileName: 'refresh.html', source: shell.source });
+    }
+    const extraEntry = shell?.type === 'asset' ? ['refresh.html'] : [];
+    const files = [...new Set(['','index.html','manifest.webmanifest','app-icon.svg', ...Object.keys(bundle).filter(name => !name.endsWith('.map')), ...compatibility, ...extraEntry].map(name => base + name))];
+    const version = createHash('sha256').update('network-first-shell-v3').update(Object.values(bundle).map(item => item.type === 'chunk' ? item.code : String(item.source)).join('')).digest('hex').slice(0, 16);
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const CACHE = 'personal-life-public-${version}';
 const BASE = ${JSON.stringify(base)};
 const FILES = ${JSON.stringify(files)};
+const ALIASES = ${JSON.stringify(compatibility.map(name => base + name))};
 self.addEventListener('install', event => event.waitUntil(
   caches.open(CACHE).then(cache => cache.addAll(FILES.map(url => new Request(url, {cache: 'reload'})))).then(() => self.skipWaiting())
 ));
@@ -39,7 +46,7 @@ self.addEventListener('activate', event => event.waitUntil(
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
-  if (event.request.mode === 'navigate' && (url.pathname === BASE || url.pathname === BASE + 'index.html')) {
+  if (event.request.mode === 'navigate' && (url.pathname === BASE || url.pathname === BASE + 'index.html' || url.pathname === BASE + 'refresh.html')) {
     // Online navigations must fetch the latest HTML, never an indefinitely cached index.
     // Offline navigations use this release's complete, matching app shell.
     event.respondWith((async () => {
@@ -56,6 +63,13 @@ self.addEventListener('fetch', event => {
   if (!FILES.includes(url.pathname) && !url.pathname.startsWith(BASE + 'assets/')) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
+    // Compatibility names can change contents between releases. Keep them network-first.
+    if (ALIASES.includes(url.pathname)) {
+      try {
+        const response = await fetch(event.request, { cache: 'no-store' });
+        if (response.ok) return response;
+      } catch { /* offline */ }
+    }
     const saved = await cache.match(url.pathname);
     if (saved) return saved;
     try {

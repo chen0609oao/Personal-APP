@@ -87,7 +87,19 @@ export function FormInput(props: ComponentPropsWithoutRef<'input'>) {
   return <input {...props}/>;
 }
 export function DateNav({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return <div className="date-nav"><button className="icon-button" aria-label="前一天" onClick={() => onChange(shiftDate(value, -1))}><ChevronLeft/></button><FormInput aria-label="查看日期" type="date" min="1900-01-01" max="2200-12-31" value={value} onChange={e => { if (e.target.value) onChange(e.target.value); }}/><button className="icon-button" aria-label="後一天" onClick={() => onChange(shiftDate(value, 1))}><ChevronRight/></button><button className="text-button" onClick={() => onChange(localDate())}>今天</button></div>;
+  const [year, month, day] = value.split('-');
+  const displayDate = year && month && day ? `${year}年${Number(month)}月${Number(day)}日` : value;
+  return <div className="date-nav">
+    <button type="button" className="icon-button" aria-label="前一天" onClick={() => onChange(shiftDate(value, -1))}><ChevronLeft/></button>
+    <span className="date-nav-value">
+      <span className="date-nav-label" aria-hidden="true">{displayDate}</span>
+      <input className="date-nav-native" aria-label="查看日期" type="date" min="1900-01-01" max="2200-12-31" value={value}
+        onChange={e => { if (e.target.value) onChange(e.target.value); }}
+        onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* allow the native picker on iOS and older browsers */ } }}/>
+    </span>
+    <button type="button" className="icon-button" aria-label="後一天" onClick={() => onChange(shiftDate(value, 1))}><ChevronRight/></button>
+    <button type="button" className="text-button" onClick={() => onChange(localDate())}>今天</button>
+  </div>;
 }
 export function Empty({ title, text, action, onAction }: { title: string; text?: string; action?: string; onAction?: () => void }) { return <div className="empty"><div className="empty-symbol"><Plus/></div><h3>{title}</h3>{text && <p>{text}</p>}{action && <button onClick={onAction}>{action}</button>}</div>; }
 export function PageHeading({ title, subtitle, children }: { title: string; subtitle: string; children?: ReactNode }) { return <div className="page-heading"><div><div className="eyebrow">YOUR PERSONAL SPACE</div><h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions">{children}</div></div>; }

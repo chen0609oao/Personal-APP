@@ -70,6 +70,6 @@ export function App() {
       <main className="main-content" key={`${state.generation}-${sync?.viewEpoch || 0}`}><SyncPanel/>{message&&<div className="status-banner" role="status">{message}<button className="text-button" aria-label="關閉通知" onClick={()=>setMessage('')}>關閉</button></div>}{content}{form && spec && <RecordForm key={`${form.entity}-${form.row?.id || 'new'}`} entity={form.entity} row={form.row} spec={spec} onClose={() => setForm(null)}/>}</main>
       <footer className="page-footer">日子慢慢過，生活好好記。<span>{sync ? '資料保存在此裝置，連線後同步至私人電腦' : '所有資料僅儲存於本機'}</span></footer>
     </div>
-    <FloatingToolbar items={navigation} active={page} onSelect={id => void navigate(id as Page)}/>
+    <FloatingToolbar items={navigation} active={page} onSelect={id => navigate(id as Page)}/>
   </div>;
 }

@@ -30,6 +30,10 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
   const [dragPosition, setDragPosition] = useState<number | null>(null);
   const [pendingIndex, setPendingIndex] = useState<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const edgeFrame = useRef<number | null>(null);
+  const dragX = useRef<number | null>(null);
+  const lastFrameTime = useRef<number>(0);
   const gesture = useRef<{ kind: 'pointer' | 'touch'; id: number; x: number; y: number; dragging: boolean } | null>(null);
   const suppressClick = useRef(false);
   const selectionVersion = useRef(0);
@@ -41,14 +45,42 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { setOpen(false); gesture.current = null; setDragPosition(null); }
+      if (event.key === 'Escape') { setOpen(false); gesture.current = null; stopEdgeScroll(); setDragPosition(null); }
     };
-    window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close);
+    window.addEventListener('keydown', close); return () => { window.removeEventListener('keydown', close); stopEdgeScroll(); };
   }, []);
+
+  function revealIndex(index: number, behavior: ScrollBehavior = 'smooth') {
+    const viewport = viewportRef.current;
+    const button = navRef.current?.querySelectorAll<HTMLButtonElement>('.toolbar-item')[index];
+    if (!viewport || !button) return;
+    const visible = viewport.getBoundingClientRect(), target = button.getBoundingClientRect();
+    let next = viewport.scrollLeft;
+    if (target.left < visible.left) next += target.left - visible.left;
+    else if (target.right > visible.right) next += target.right - visible.right;
+    const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    next = Math.max(0, Math.min(max, next));
+    if (Math.abs(next - viewport.scrollLeft) > 0.5) viewport.scrollTo({ left: next, behavior });
+  }
+  useEffect(() => {
+    if (!dragging && pendingIndex === null) revealIndex(activeIndex);
+  }, [activeIndex, pendingIndex, dragging]);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    let lastWidth = viewport.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (lastWidth === viewport.clientWidth) return;
+      lastWidth = viewport.clientWidth;
+      if (!gesture.current?.dragging) revealIndex(activeIndex, 'auto');
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [activeIndex]);
 
   function select(id: string) {
     const ticket = ++selectionVersion.current;
-    if (id === active) { setPendingIndex(null); return; }
+    if (id === active) { setPendingIndex(null); revealIndex(activeIndex); return; }
     setPendingIndex(items.findIndex(item => item.id === id));
     // Hold the indicator on the chosen item until navigation (including a draft guard) finishes.
     void Promise.resolve(onSelect(id)).catch(() => {}).finally(() => {
@@ -58,11 +90,50 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
   function positionAt(clientX: number) {
     const rect = navRef.current?.getBoundingClientRect();
     if (!rect?.width || !items.length) return activeIndex;
-    const normal = (clientX - rect.left) / rect.width * items.length - 0.5;
+    const visible = viewportRef.current?.getBoundingClientRect();
+    const x = visible ? Math.max(visible.left, Math.min(visible.right, clientX)) : clientX;
+    const normal = (x - rect.left) / rect.width * items.length - 0.5;
     return Math.max(0, Math.min(items.length - 1, normal));
+  }
+  function stopEdgeScroll() {
+    dragX.current = null;
+    if (edgeFrame.current !== null) cancelAnimationFrame(edgeFrame.current);
+    edgeFrame.current = null;
+    lastFrameTime.current = 0;
+  }
+  function updateDrag(clientX: number) {
+    dragX.current = clientX;
+    setDragPosition(positionAt(clientX));
+    if (edgeFrame.current !== null) return;
+    const tick = (now: number) => {
+      const viewport = viewportRef.current;
+      const x = dragX.current;
+      if (!viewport || x === null || !gesture.current?.dragging) {
+        stopEdgeScroll();
+        return;
+      }
+      const rect = viewport.getBoundingClientRect();
+      const zone = Math.min(28, rect.width / 4);
+      const maximum = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const dt = lastFrameTime.current ? Math.min(32, now - lastFrameTime.current) / 16.67 : 1;
+      lastFrameTime.current = now;
+      // When held against either edge, slowly reveal hidden icons without a native scrollbar.
+      let pressure = 0;
+      if (zone > 0 && x < rect.left + zone) pressure = -Math.min(1, (rect.left + zone - x) / zone);
+      else if (zone > 0 && x > rect.right - zone) pressure = Math.min(1, (x - rect.right + zone) / zone);
+      if (maximum > 0 && pressure !== 0) {
+        const before = viewport.scrollLeft;
+        const delta = Math.sign(pressure) * (0.9 + Math.abs(pressure) * 2.1) * dt;
+        viewport.scrollLeft = Math.max(0, Math.min(maximum, before + delta));
+        if (viewport.scrollLeft !== before) setDragPosition(positionAt(x));
+      }
+      edgeFrame.current = requestAnimationFrame(tick);
+    };
+    edgeFrame.current = requestAnimationFrame(tick);
   }
   function finishAt(clientX: number) {
     gesture.current = null;
+    stopEdgeScroll();
     suppressClick.current = true;
     const target = items[Math.round(positionAt(clientX))];
     setDragPosition(null);
@@ -71,6 +142,9 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
   function startGesture(event: PointerEvent<HTMLElement>) {
     // Native touch events take priority, while touch pointer events also provide a fallback.
     if (!event.isPrimary || event.button !== 0 || (event.pointerType === 'touch' && gesture.current?.kind === 'touch')) return;
+    stopEdgeScroll();
+    const vp = viewportRef.current;
+    if (vp) vp.scrollTo({left: vp.scrollLeft, behavior: 'auto'});
     suppressClick.current = false;
     gesture.current = { kind: 'pointer', id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
   }
@@ -86,7 +160,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional on older browsers */ }
     }
     event.preventDefault();
-    setDragPosition(positionAt(event.clientX));
+    updateDrag(event.clientX);
   }
   function endGesture(event: PointerEvent<HTMLElement>) {
     const g = gesture.current;
@@ -101,7 +175,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
     if (g?.kind !== 'pointer' || g.id !== event.pointerId) return;
     // A child button can lose its implicit capture when capture is transferred to the nav.
     if (event.type === 'lostpointercapture' && event.target !== event.currentTarget) return;
-    gesture.current = null; setDragPosition(null);
+    gesture.current = null; stopEdgeScroll(); setDragPosition(null);
   }
 
   // Native non-passive touchmove makes dragging reliable on iOS Safari as well as Android.
@@ -111,9 +185,12 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
     if (!nav) return;
     const findTouch = (list: TouchList, id: number) => Array.from(list).find(touch => touch.identifier === id);
     const touchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) { gesture.current = null; setDragPosition(null); return; }
+      if (event.touches.length !== 1) { gesture.current = null; stopEdgeScroll(); setDragPosition(null); return; }
       const touch = event.changedTouches[0];
       if (!touch) return;
+      stopEdgeScroll();
+      const vp = viewportRef.current;
+      if (vp) vp.scrollTo({left: vp.scrollLeft, behavior: 'auto'});
       suppressClick.current = false;
       gesture.current = { kind: 'touch', id: touch.identifier, x: touch.clientX, y: touch.clientY, dragging: false };
     };
@@ -130,7 +207,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
         setOpen(false);
       }
       if (event.cancelable) event.preventDefault();
-      setDragPosition(positionAt(touch.clientX));
+      updateDrag(touch.clientX);
     };
     const touchEnd = (event: TouchEvent) => {
       const g = gesture.current;
@@ -145,7 +222,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
     const touchCancel = (event: TouchEvent) => {
       const g = gesture.current;
       if (g?.kind !== 'touch' || !findTouch(event.changedTouches, g.id)) return;
-      gesture.current = null; setDragPosition(null);
+      gesture.current = null; stopEdgeScroll(); setDragPosition(null);
     };
     nav.addEventListener('touchstart', touchStart, { passive: true });
     nav.addEventListener('touchmove', touchMove, { passive: false });
@@ -170,6 +247,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
     <button className="glass-orb toolbar-home-orb" aria-label="返回首頁" onClick={() => select(items[0].id)}><Home/></button>
     <div className="toolbar-capsule">
       <div className="toolbar-current"><span>{current?.title}</span></div>
+      <div ref={viewportRef} className="toolbar-viewport">
       <nav ref={navRef} className="toolbar-scrubber" aria-label="主要導覽" data-dragging={dragging} style={{ '--toolbar-count': items.length, '--toolbar-slot': `${slotPercent}%`, '--toolbar-left': `${slotPercent * position}%` } as CSSProperties}
         onPointerDown={startGesture} onPointerMove={moveGesture} onPointerUp={endGesture}
         onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}
@@ -177,6 +255,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
         onClickCapture={interceptClick}>
         {items.map(({ id, title, icon: Icon }, index) => <button key={id} type="button" className={`toolbar-item ${id === active ? 'active' : ''} ${index === highlightedIndex ? 'highlighted' : ''}`} aria-label={title} title={title} aria-current={id === active ? 'page' : undefined} onClick={() => select(id)}><Icon/><span className="page-dot"/></button>)}
       </nav>
+      </div>
     </div>
     <button className="glass-orb" aria-label="頁面清單" aria-expanded={open} aria-controls="page-menu" onClick={() => setOpen(!open)}>{open ? <X/> : <List/>}</button>
     {open && <div id="page-menu" className="page-menu glass-card" role="menu" aria-label="所有頁面">{items.map(({ id, title, icon: Icon }) => <button key={id} role="menuitem" onClick={() => { setOpen(false); select(id); }}><Icon/>{title}</button>)}</div>}

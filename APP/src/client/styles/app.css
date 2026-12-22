@@ -237,3 +237,12 @@
 .shopping-row .row-main{min-width:0}
 .shopping-schedule-fields{display:grid;gap:.6rem;min-width:0}
 @media(max-width:480px){.shopping-filters .search-capsule{flex:1 1 100%}.shopping-filters .swipe-segmented{max-width:100%}.shopping-row .row-actions{gap:.15rem}.shopping-row .row-actions .icon-button{min-width:0;width:2.1rem;height:2.1rem;padding:.2rem}}
+
+.purchase-expense-item{display:flex;align-items:center;gap:.75rem;min-width:0;padding:.8rem 0;border-bottom:1px solid var(--border)}
+.purchase-expense-item>svg{flex:none;width:1.35rem;height:1.35rem}
+.purchase-expense-item>div{display:grid;gap:.28rem;min-width:0;overflow-wrap:anywhere}
+.purchase-expense-item strong{font-size:1.12rem}
+.purchase-skip{justify-self:center;text-align:center;white-space:normal;max-width:100%}
+.purchase-linked,.purchase-backfill{display:flex;align-items:center;gap:.3rem;flex-wrap:wrap;font-size:.83rem}
+.purchase-linked svg,.purchase-backfill svg{width:.9rem;height:.9rem;flex:none}
+.purchase-backfill{padding:.25rem 0;margin-top:.2rem}

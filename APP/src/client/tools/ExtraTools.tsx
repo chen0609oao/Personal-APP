@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Plus, Pencil, Trash2, Check, Circle, Search, CalendarDays, ChevronLeft, ChevronRight, ArrowUpRight, Camera, ShoppingCart } from 'lucide-react';
+import { Plus, Pencil, Trash2, Check, Circle, Search, CalendarDays, ChevronLeft, ChevronRight, ArrowUpRight, Camera, ShoppingCart, Wallet } from 'lucide-react';
 import { GlassCard } from '../design/components';
 import {SwipeSegments} from '../design/SwipeSegments';
 import { PageHeading, Empty, Modal, ErrorNotice, useAsk, DateNav, FormInput } from '../components/common';
 import { useData } from '../data/context';
-import { localDate, shiftDate, str } from '../../shared/domain';
+import { categories, localDate, money, num, parseDecimal, schemas, shiftDate, str, type Row } from '../../shared/domain';
 import { toolCatalog, type RecordTool } from './catalog';
 import { type ToolRecord, type Value, fieldText, fieldNumber, fieldChecks, useTools } from './workspace';
 
@@ -148,20 +148,78 @@ export function addShoppingProgress<T extends {plans:number;completed:number;com
   const plans=base.plans+purchases.length,completed=base.completed+purchases.filter(r=>r.fields.done===true).length;
   return {...base,plans,completed,completion:plans?Math.round(completed/plans*100):null};
 }
+function linkedPurchase(expenses:Row[],row:ToolRecord){
+  const ids=[fieldText(row,'expenseId'),fieldText(row,'pendingExpenseId')].filter(Boolean);
+  return expenses.find(expense=>ids.includes(expense.id));
+}
+function PurchaseExpenseDialog({row,onClose}:{row:ToolRecord;onClose:()=>void}){
+  const tools=useTools(),data=useData();
+  const [amount,setAmount]=useState(''),[category,setCategory]=useState<typeof categories[number]>(fieldText(row,'category')==='食品'?'餐飲':fieldText(row,'category')==='日用品'?'生活':'購物'),[purchaseDate,setPurchaseDate]=useState(localDate),[note,setNote]=useState(''),[error,setError]=useState(''),[saving,setSaving]=useState(false),[saved,setSaved]=useState<Row|undefined>(()=>linkedPurchase(data.state.tables.expenses,row));
+  const current=useRef(row),locked=useRef(false),existing=saved||linkedPurchase(data.state.tables.expenses,current.current);
+  const itemName=fieldText(row,'title')+(fieldNumber(row,'quantity')>1?' × '+fieldNumber(row,'quantity'):'');
+  async function finish(record:Row|undefined){
+    const fields={...current.current.fields,done:true,expenseId:record?.id||'',pendingExpenseId:''};
+    await tools.save('shopping',fields,current.current);
+    onClose();
+  }
+  async function save(event:FormEvent){
+    event.preventDefault();if(locked.current)return;locked.current=true;setSaving(true);setError('');
+    try{
+      let expense=existing;
+      if(!expense){
+        if(!amount.trim())throw Error('請輸入購買金額。');
+        const result=schemas.expenses.safeParse({date:purchaseDate,category,note:itemName+(note.trim()?' · '+note.trim():''),amount_minor:parseDecimal(amount,100,2)});
+        if(!result.success)throw Error(result.error.issues[0].message);
+        const payload=result.data;
+        // Reserve a durable ID before writing to the separate expense store. Retrying
+        // after a partial write can find the same expense rather than create another.
+        const id=fieldText(current.current,'pendingExpenseId')||crypto.randomUUID();
+        if(!fieldText(current.current,'pendingExpenseId'))current.current=await tools.save('shopping',{...current.current.fields,pendingExpenseId:id},current.current);
+        expense=data.state.tables.expenses.find(r=>r.id===id)||await data.save('expenses',payload,undefined,id);
+        setSaved(expense);
+      }
+      await finish(expense);
+    }catch(e){setError((e as Error).message);}finally{locked.current=false;setSaving(false);}
+  }
+  async function skip(){
+    if(locked.current)return;locked.current=true;setSaving(true);setError('');
+    try{await finish(existing);}catch(e){setError((e as Error).message);}finally{locked.current=false;setSaving(false);}
+  }
+  function close(){if(!locked.current)onClose();}
+  return <Modal title="購物完成・記一筆開銷" onClose={close}>
+    <form className="extra-record-form purchase-expense-form" onSubmit={e=>void save(e)} noValidate>
+      <div className="modal-body tool-editor-fields">
+        <div className="purchase-expense-item"><ShoppingCart/><div><strong>{itemName}</strong><span className="subtle">這次購買花了多少錢？</span></div></div>
+        {existing?<p className="subtle">已有記帳紀錄：{money(num(existing,'amount_minor'))} · {str(existing,'date')}。不會重複新增。</p>:<>
+          <label className="field">購買金額（NT$） *<FormInput aria-label="購買金額（NT$）" type="number" inputMode="decimal" min="0.01" max="1000000000" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)}/><small>請輸入這次購買的總金額。</small></label>
+          <label className="field">開銷分類<select aria-label="開銷分類" value={category} onChange={e=>setCategory(e.target.value as typeof category)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
+          <label className="field">實際購買日期 *<FormInput aria-label="實際購買日期" type="date" min="1900-01-01" max="2200-12-31" value={purchaseDate} onChange={e=>setPurchaseDate(e.target.value)}/></label>
+          <label className="field">備註（選填）<textarea aria-label="購買備註" value={note} maxLength={20000} rows={2} onChange={e=>setNote(e.target.value)}/></label>
+          <small className="subtle">儲存後會自動加入「今日開銷」，並計入支出統計。</small>
+          {!row.fields.done&&<button className="text-button purchase-skip" type="button" disabled={saving} onClick={()=>void skip()}>只完成購物，不記帳</button>}
+        </>}
+        <ErrorNotice error={error}/>
+      </div>
+      <div className="modal-actions"><button type="button" disabled={saving} onClick={close}>取消</button><button className="primary" type="submit" disabled={saving}>{saving?'儲存中…':existing?'完成購物':'儲存開銷'}</button></div>
+    </form>
+  </Modal>;
+}
+
 export function ShoppingAgenda({date,compact=false}:{date:string;compact?:boolean}){
-  const tools=useTools(),ask=useAsk(),[scope,setScope]=useState<'day'|'all'>('day'),[status,setStatus]=useState<'全部'|'待購買'|'已購買'>('全部'),[query,setQuery]=useState(''),[editor,setEditor]=useState<ToolRecord|'new'|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState<string|null>(null);
+  const tools=useTools(),data=useData(),ask=useAsk(),[purchase,setPurchase]=useState<ToolRecord|null>(null),[scope,setScope]=useState<'day'|'all'>('day'),[status,setStatus]=useState<'全部'|'待購買'|'已購買'>('全部'),[query,setQuery]=useState(''),[editor,setEditor]=useState<ToolRecord|'new'|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState<string|null>(null);
   const purchases=tools.records.filter(r=>r.tool==='shopping');
   const scoped=purchases.filter(r=>scope==='all'||fieldText(r,'date')===date||!fieldText(r,'date'));
   const visible=scoped.filter(r=>(status==='全部'||(status==='已購買')===Boolean(r.fields.done))&&(!query.trim()||[fieldText(r,'title'),fieldText(r,'category'),fieldText(r,'note')].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())))).sort((a,b)=>Number(Boolean(a.fields.done))-Number(Boolean(b.fields.done))||fieldText(a,'date').localeCompare(fieldText(b,'date'))||fieldText(a,'time').localeCompare(fieldText(b,'time')));
   const groups=[{label:scope==='all'?'已安排購買日期':'當日購物',rows:visible.filter(r=>fieldText(r,'date'))},{label:'未安排日期',rows:visible.filter(r=>!fieldText(r,'date'))}];
-  async function toggle(row:ToolRecord){setBusy(row.id);setError('');try{await tools.save('shopping',{...row.fields,done:!row.fields.done},row);}catch(e){setError((e as Error).message);}finally{setBusy(null);}}
+  async function toggle(row:ToolRecord){if(busy||purchase)return;const linked=linkedPurchase(data.state.tables.expenses,row);if(!row.fields.done&&!linked){setError('');setPurchase(row);return;}setBusy(row.id);setError('');try{await tools.save('shopping',{...row.fields,done:!row.fields.done,...(linked?{expenseId:linked.id,pendingExpenseId:''}:{})},row);}catch(e){setError((e as Error).message);}finally{setBusy(null);}}
   async function remove(row:ToolRecord){if(!await ask({title:'刪除購物物品？',message:'「'+fieldText(row,'title')+'」將從購物清單移除。',confirm:'刪除',danger:true}))return;setBusy(row.id);try{await tools.remove(row.id);}catch(e){setError((e as Error).message);}finally{setBusy(null);}}
-  return <div className="shopping-agenda"><div className="panel-head calendar-agenda-head"><div><h3><ShoppingCart/>購物清單 <span className="count-badge">{scoped.filter(r=>!r.fields.done).length}</span></h3><span className="subtle">安排採買日期，也能隨手記下待購物品。</span></div><button type="button" className="text-button" disabled={!tools.ready} onClick={()=>setEditor('new')}><Plus/>新增物品</button></div>
+  return <div className="shopping-agenda"><div className="panel-head calendar-agenda-head"><div><h3><ShoppingCart/>購物清單 <span className="count-badge">{scoped.filter(r=>!r.fields.done).length}</span></h3><span className="subtle">安排採買日期，勾選完成時也能順手記帳。</span></div><button type="button" className="text-button" disabled={!tools.ready} onClick={()=>setEditor('new')}><Plus/>新增物品</button></div>
     <div className="shopping-filters"><SwipeSegments<'day'|'all'> label="購物清單日期範圍" value={scope} onChange={setScope} options={[{value:'day',label:'當日與未安排'},{value:'all',label:'全部物品'}]}/>{!compact&&<><label className="search-capsule"><Search/><input aria-label="搜尋購物物品" placeholder="搜尋物品" value={query} onChange={e=>setQuery(e.target.value)}/></label><select aria-label="購物狀態" value={status} onChange={e=>setStatus(e.target.value as typeof status)}>{['全部','待購買','已購買'].map(v=><option key={v}>{v}</option>)}</select></>}</div>
-    <ErrorNotice error={error||tools.error}/>{visible.length===0?<p className="subtle calendar-empty">{tools.ready?'沒有符合的購物物品。':'讀取購物清單中…'}</p>:groups.filter(g=>g.rows.length>0).map(g=><div className="shopping-group" key={g.label}><div className="list-section-label">{g.label}</div>{g.rows.map(r=><article className={'list-row plan-row shopping-row '+(r.fields.done?'completed':'')} key={r.id}>
+    <ErrorNotice error={error||tools.error}/>{visible.length===0?<p className="subtle calendar-empty">{tools.ready?'沒有符合的購物物品。':'讀取購物清單中…'}</p>:groups.filter(g=>g.rows.length>0).map(g=><div className="shopping-group" key={g.label}><div className="list-section-label">{g.label}</div>{g.rows.map(r=>{const linked=linkedPurchase(data.state.tables.expenses,r);return <article className={'list-row plan-row shopping-row '+(r.fields.done?'completed':'')} key={r.id}>
       <input className="plan-check" type="checkbox" checked={Boolean(r.fields.done)} disabled={busy===r.id} aria-label={(r.fields.done?'取消購買完成 ':'完成購買 ')+fieldText(r,'title')} onChange={()=>void toggle(r)}/>
-      <div className="row-main"><button type="button" className="plan-title" onClick={()=>setEditor(r)}>{fieldText(r,'title')}</button><div className="row-sub">{fieldText(r,'category')} · {fieldNumber(r,'quantity')} 件{fieldText(r,'date')?' · '+fieldText(r,'date'):''}{fieldText(r,'time')?' '+fieldText(r,'time'):''}</div>{fieldText(r,'note')&&<div className="row-sub">{fieldText(r,'note')}</div>}</div>
-      <div className="row-actions"><button type="button" className="icon-button" aria-label={'編輯物品 '+fieldText(r,'title')} onClick={()=>setEditor(r)}><Pencil/></button><button type="button" className="icon-button" aria-label={'刪除物品 '+fieldText(r,'title')} disabled={busy===r.id} onClick={()=>void remove(r)}><Trash2/></button></div></article>)}</div>)}
+      <div className="row-main"><button type="button" className="plan-title" onClick={()=>setEditor(r)}>{fieldText(r,'title')}</button><div className="row-sub">{fieldText(r,'category')} · {fieldNumber(r,'quantity')} 件{fieldText(r,'date')?' · '+fieldText(r,'date'):''}{fieldText(r,'time')?' '+fieldText(r,'time'):''}</div>{fieldText(r,'note')&&<div className="row-sub">{fieldText(r,'note')}</div>}{linked?<div className="row-sub purchase-linked"><Wallet/> 已記帳 · {money(num(linked,'amount_minor'))}</div>:Boolean(r.fields.done)&&<button className="text-button purchase-backfill" type="button" onClick={()=>setPurchase(r)}><Wallet/>補記開銷</button>}</div>
+      <div className="row-actions"><button type="button" className="icon-button" aria-label={'編輯物品 '+fieldText(r,'title')} onClick={()=>setEditor(r)}><Pencil/></button><button type="button" className="icon-button" aria-label={'刪除物品 '+fieldText(r,'title')} disabled={busy===r.id} onClick={()=>void remove(r)}><Trash2/></button></div></article>;})}</div>)}
+    {purchase&&<PurchaseExpenseDialog key={purchase.id} row={purchase} onClose={()=>setPurchase(null)}/>}
     {editor&&<RecordEditor tool="shopping" today={date} editing={editor==='new'?undefined:editor} onClose={()=>setEditor(null)}/>}
   </div>;
 }

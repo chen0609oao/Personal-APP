@@ -1,113 +1,13 @@
 import { GlassCard } from '../design/components';
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Plus, ArrowUpRight, CalendarCheck2, StickyNote, Wallet, NotebookPen, Dumbbell, Gamepad2, Trash2, Cloud, CloudSun, CloudMoon, CloudFog, CloudRain, CloudLightning, Sun, MoonStar, Snowflake, MapPin, LocateFixed, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { Plus, ArrowUpRight, CalendarCheck2, StickyNote, Wallet, NotebookPen, Dumbbell, Gamepad2, Trash2 } from 'lucide-react';
 import { useData } from '../data/context';
 import { Empty, ErrorNotice, SaveControls, PageHeading, useAsk } from '../components/common';
 import { useAutoRecord } from '../components/useAutoRecord';
 import { PlanSections } from './plans';
+import { DateWeatherCard } from './DateWeatherCard';
 import { stats, str, money, duration, type Row } from '../../shared/domain';
 import type { Page } from '../app/App';
-type WeatherStatus = 'idle' | 'locating' | 'loading' | 'ready' | 'error';
-type LocalWeather = { temperature: number; feelsLike: number; code: number; isDay: boolean; time: string };
-function describeWeather(code: number, isDay: boolean) {
-  if (code === 0) return { label: isDay ? '晴天' : '晴朗', Icon: isDay ? Sun : MoonStar };
-  if (code === 1 || code === 2) return { label: '晴時多雲', Icon: isDay ? CloudSun : CloudMoon };
-  if (code === 3) return { label: '陰天', Icon: Cloud };
-  if (code === 45 || code === 48) return { label: '起霧', Icon: CloudFog };
-  if ([51, 53, 55, 56, 57].includes(code)) return { label: '毛毛雨', Icon: CloudRain };
-  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return { label: '雨天', Icon: CloudRain };
-  if ([71, 73, 75, 77, 85, 86].includes(code)) return { label: '降雪', Icon: Snowflake };
-  if ([95, 96, 99].includes(code)) return { label: '雷雨', Icon: CloudLightning };
-  return { label: '天氣狀況未明', Icon: Cloud };
-}
-function DateWeatherCard({ today }: { today: string }) {
-  const [status, setStatus] = useState<WeatherStatus>('idle');
-  const [weather, setWeather] = useState<LocalWeather | null>(null);
-  const [error, setError] = useState('');
-  const requestId = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
-  const enabled = useRef(false);
-  const locate = useCallback(() => {
-    const id = ++requestId.current;
-    abortRef.current?.abort();
-    const fail = (message: string) => {
-      if (requestId.current !== id) return;
-      setError(message); setStatus('error');
-    };
-    if (!window.isSecureContext || !navigator.geolocation) {
-      fail('此瀏覽器不支援定位，請使用 HTTPS 或手機瀏覽器開啟。');
-      return;
-    }
-    setError(''); setStatus('locating');
-    navigator.geolocation.getCurrentPosition(async position => {
-      if (requestId.current !== id) return;
-      enabled.current = true;
-      // Weather only needs an approximate location; never save GPS coordinates.
-      const latitude = position.coords.latitude.toFixed(2), longitude = position.coords.longitude.toFixed(2);
-      const controller = new AbortController(); abortRef.current = controller;
-      const timeout = window.setTimeout(() => controller.abort(), 12000);
-      setStatus('loading');
-      try {
-        const query = new URLSearchParams({ latitude, longitude, current: 'temperature_2m,apparent_temperature,weather_code,is_day', timezone: 'auto', temperature_unit: 'celsius', forecast_days: '1' });
-        const response = await fetch('https://api.open-meteo.com/v1/forecast?' + query, { signal: controller.signal, cache: 'no-store' });
-        if (!response.ok) throw new Error('weather request failed');
-        const payload = await response.json();
-        const current = payload.current;
-        if (!current || !Number.isFinite(current.temperature_2m) || !Number.isFinite(current.apparent_temperature) || !Number.isFinite(current.weather_code)) throw new Error('invalid weather response');
-        if (requestId.current !== id) return;
-        setWeather({ temperature: current.temperature_2m, feelsLike: current.apparent_temperature, code: current.weather_code, isDay: current.is_day === 1, time: typeof current.time === 'string' ? current.time.slice(11,16) : '' });
-        setStatus('ready');
-      } catch {
-        fail('暫時無法取得天氣，請確認網路後重試。');
-      } finally { window.clearTimeout(timeout); }
-    }, geolocationError => {
-      if (geolocationError.code === 1) {
-        enabled.current = false;
-        fail('定位權限未開啟，請在瀏覽器設定中允許定位。');
-      } else if (geolocationError.code === 3) {
-        fail('定位逾時，請再試一次。');
-      } else {
-        fail('目前無法取得位置，請確認裝置定位功能。');
-      }
-    }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 });
-  }, []);
-  useEffect(() => {
-    let active = true;
-    // Do not prompt on first visit. Existing permission can restore weather automatically.
-    if (navigator.permissions) void navigator.permissions.query({ name: 'geolocation' }).then(permission => {
-      if (active && permission.state === 'granted') locate();
-    }).catch(() => {});
-    const timer = window.setInterval(() => {
-      if (enabled.current && document.visibilityState === 'visible') locate();
-    }, 15 * 60 * 1000);
-    return () => {
-      active = false; ++requestId.current; abortRef.current?.abort(); window.clearInterval(timer);
-    };
-  }, [locate]);
-  const date = new Date(`${today}T12:00:00`);
-  const year = date.toLocaleDateString('zh-TW', { year: 'numeric' });
-  const monthDay = date.toLocaleDateString('zh-TW', { month: 'long', day: 'numeric' });
-  const weekday = date.toLocaleDateString('zh-TW', { weekday: 'long' });
-  const condition = weather ? describeWeather(weather.code, weather.isDay) : { label: '', Icon: Cloud };
-  const WeatherIcon = condition.Icon;
-  const busy = status === 'locating' || status === 'loading';
-  return <GlassCard className="date-weather-card" aria-label="今天日期與當地天氣">
-    <div className="date-weather-date">
-      <span className="date-weather-year">{year}</span>
-      <time className="date-weather-day" dateTime={today}>{monthDay}</time>
-      <span className="date-weather-weekday">{weekday}</span>
-    </div>
-    <div className="date-weather-side">
-      <div className="date-weather-location"><MapPin/><span>目前位置天氣</span><button type="button" className="date-weather-locate" disabled={busy} onClick={locate} aria-label={weather ? '重新定位並更新天氣' : '開啟定位取得當地天氣'} title={weather ? '重新定位並更新天氣' : '開啟定位'}>{weather ? <RefreshCw className={busy ? 'spin' : ''}/> : <LocateFixed/>}{weather ? '更新' : '定位'}</button></div>
-      <div className="date-weather-reading" aria-live="polite">
-        <WeatherIcon className="date-weather-icon" aria-hidden="true"/>
-        {weather ? <div className="date-weather-conditions"><strong>{Math.round(weather.temperature)}<span>°C</span></strong><span>{condition.label} · 體感 {Math.round(weather.feelsLike)}°C</span></div> : <div className="date-weather-conditions"><strong className="date-weather-placeholder">—°C</strong><span>{status === 'locating' ? '正在定位…' : status === 'loading' ? '更新天氣中…' : '點選定位取得當地天氣'}</span></div>}
-      </div>
-      {error && <p className="date-weather-error" role="status">{error}{weather ? ' 仍顯示上次資料。' : ''}</p>}
-      <div className="date-weather-meta">{weather?.time ? <span>資料時間 {weather.time}{busy ? ' · 更新中' : ''}</span> : <span>定位後查詢約略位置，不儲存座標。</span>}<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></div>
-    </div>
-  </GlassCard>;
-}
 function MemoEditor({ id, row, onRemoveDraft }: { id: string; row?: Row; onRemoveDraft: () => void }) {
   const { saver, rowRef } = useAutoRecord('memos', id, { content: row ? str(row, 'content') : '' }, row), data = useData(), ask = useAsk(), [error, setError] = useState('');
   async function remove() { if (!await ask({ title: '刪除這則備忘？', message: '備忘內容將被移除。', confirm: '刪除', danger: true })) return; saver.dispose(); try { if (saver.running) await saver.running.catch(()=>undefined); if (rowRef.current) await data.remove('memos', rowRef.current); saver.discard(); onRemoveDraft(); } catch(e) { setError((e as Error).message); } finally { saver.disposed=false; } }

@@ -50,3 +50,79 @@ html:has(.modal[open]){overflow:hidden;overscroll-behavior:none}
   /* Safari zooms inputs smaller than 16px; prevent unexpected sideways panning on focus. */
   .modal:not(.drawer) input,.modal:not(.drawer) select,.modal:not(.drawer) textarea{font-size:max(16px,1rem)}
 }
+
+/* Date, month and time controls on iOS have their own intrinsic WebKit layout.
+   The outer frame must be sized by the parent, not by the native input.
+   Keep inline padding/border on the frame; the native picker remains operable. */
+.field{min-width:0;max-width:100%}
+.field>input,.field>select,.field>textarea{max-width:100%}
+.temporal-control{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-items:center;
+  min-width:0;
+  max-width:100%;
+  box-sizing:border-box;
+  overflow:hidden;
+}
+.field .temporal-control{
+  width:100%;
+  min-height:var(--hit-target);
+  padding-inline:var(--space-3);
+  background:var(--input);
+  border:var(--border-width) solid var(--glass-border);
+  border-radius:var(--radius-control);
+}
+.temporal-control:focus-within{
+  outline:var(--border-width) solid var(--focus-color);
+  outline-offset:var(--space-1);
+}
+.field .temporal-control>input,
+.modal:not(.drawer) .field .temporal-control>input,
+.date-nav .temporal-control>input{
+  -webkit-appearance:none;
+  appearance:none;
+  box-sizing:border-box;
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  min-inline-size:0;
+  inline-size:100%;
+  max-inline-size:100%;
+  margin:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+  padding:var(--space-3) 0;
+  outline:none;
+  text-align:left;
+}
+.temporal-control>input::-webkit-date-and-time-value{
+  min-width:0;
+  margin:0;
+  padding:0;
+  text-align:inherit;
+}
+.temporal-control>input::-webkit-datetime-edit,
+.temporal-control>input::-webkit-datetime-edit-fields-wrapper{min-width:0;padding:0}
+.temporal-control>input[type=month]{text-align:center}
+.heading-actions{min-width:0;max-width:100%}
+.date-nav{min-width:0;max-width:100%}
+.date-nav>button{flex:0 0 auto;white-space:nowrap}
+.date-nav .temporal-control{
+  width:11rem;
+  flex:0 1 11rem;
+  min-width:0;
+  max-width:100%;
+}
+.date-nav .temporal-control>input{
+  min-height:var(--hit-target);
+  padding:var(--space-1) 0;
+  text-align:center;
+}
+@media(max-width:48rem){
+  .field .temporal-control>input,
+  .date-nav .temporal-control>input{font-size:max(16px,1rem)}
+}

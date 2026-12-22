@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type ComponentPropsWithoutRef } from 'react';
 import { X, ChevronLeft, ChevronRight, Plus, AlertCircle, Check, LoaderCircle, Save } from 'lucide-react';
 import { localDate, shiftDate } from '../../shared/domain';
 import type { AutoSaver } from './AutoSaver';
@@ -78,8 +78,16 @@ export function SaveIndicator<T>({ saver }: { saver: AutoSaver<T> }) {
 export function SaveControls<T>({ saver, emptyText }: { saver: AutoSaver<T>; emptyText?: string }) {
   return <div className="save-controls">{emptyText ? <span className="subtle">{emptyText}</span> : <SaveIndicator saver={saver}/>}<button type="button" className="manual-save" disabled={!saver.dirty || saver.status === 'saving'} onClick={() => void saver.flush().catch(() => undefined)}><Save/>{saver.status === 'saving' ? '儲存中…' : '立即儲存'}</button></div>;
 }
+// Keep the native date/time picker, but separate its border and padding from
+// WebKit's internally sized picker so it cannot stretch the surrounding field.
+export function FormInput(props: ComponentPropsWithoutRef<'input'>) {
+  if (props.type === 'date' || props.type === 'month' || props.type === 'time' || props.type === 'datetime-local') {
+    return <span className="temporal-control"><input {...props}/></span>;
+  }
+  return <input {...props}/>;
+}
 export function DateNav({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return <div className="date-nav"><button className="icon-button" aria-label="前一天" onClick={() => onChange(shiftDate(value, -1))}><ChevronLeft/></button><input aria-label="查看日期" type="date" min="1900-01-01" max="2200-12-31" value={value} onChange={e => { if (e.target.value) onChange(e.target.value); }}/><button className="icon-button" aria-label="後一天" onClick={() => onChange(shiftDate(value, 1))}><ChevronRight/></button><button className="text-button" onClick={() => onChange(localDate())}>今天</button></div>;
+  return <div className="date-nav"><button className="icon-button" aria-label="前一天" onClick={() => onChange(shiftDate(value, -1))}><ChevronLeft/></button><FormInput aria-label="查看日期" type="date" min="1900-01-01" max="2200-12-31" value={value} onChange={e => { if (e.target.value) onChange(e.target.value); }}/><button className="icon-button" aria-label="後一天" onClick={() => onChange(shiftDate(value, 1))}><ChevronRight/></button><button className="text-button" onClick={() => onChange(localDate())}>今天</button></div>;
 }
 export function Empty({ title, text, action, onAction }: { title: string; text?: string; action?: string; onAction?: () => void }) { return <div className="empty"><div className="empty-symbol"><Plus/></div><h3>{title}</h3>{text && <p>{text}</p>}{action && <button onClick={onAction}>{action}</button>}</div>; }
 export function PageHeading({ title, subtitle, children }: { title: string; subtitle: string; children?: ReactNode }) { return <div className="page-heading"><div><div className="eyebrow">YOUR PERSONAL SPACE</div><h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions">{children}</div></div>; }

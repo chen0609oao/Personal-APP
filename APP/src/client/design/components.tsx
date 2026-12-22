@@ -29,6 +29,8 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
   const [open, setOpen] = useState(false);
   const [dragPosition, setDragPosition] = useState<number | null>(null);
   const [pendingIndex, setPendingIndex] = useState<number | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const edgeFrame = useRef<number | null>(null);
@@ -49,6 +51,27 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
     };
     window.addEventListener('keydown', close); return () => { window.removeEventListener('keydown', close); stopEdgeScroll(); };
   }, []);
+
+  // Dismiss the page list when the next interaction happens elsewhere. Do not
+  // intercept or cancel that interaction: the tapped control still runs normally.
+  useEffect(() => {
+    if (!open) return;
+    const dismissOutside = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (menuRef.current?.contains(target) || menuTriggerRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('click', dismissOutside, true);
+    document.addEventListener('focusin', dismissOutside, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true);
+      document.removeEventListener('click', dismissOutside, true);
+      document.removeEventListener('focusin', dismissOutside, true);
+    };
+  }, [open]);
+  useEffect(() => { setOpen(false); }, [active]);
 
   function revealIndex(index: number, behavior: ScrollBehavior = 'smooth') {
     const viewport = viewportRef.current;
@@ -79,6 +102,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
   }, [activeIndex]);
 
   function select(id: string) {
+    setOpen(false);
     const ticket = ++selectionVersion.current;
     if (id === active) { setPendingIndex(null); revealIndex(activeIndex); return; }
     setPendingIndex(items.findIndex(item => item.id === id));
@@ -257,8 +281,8 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
       </nav>
       </div>
     </div>
-    <button className="glass-orb" aria-label="頁面清單" aria-expanded={open} aria-controls="page-menu" onClick={() => setOpen(!open)}>{open ? <X/> : <List/>}</button>
-    {open && <div id="page-menu" className="page-menu glass-card" role="menu" aria-label="所有頁面">{items.map(({ id, title, icon: Icon }) => <button key={id} role="menuitem" onClick={() => { setOpen(false); select(id); }}><Icon/>{title}</button>)}</div>}
+    <button ref={menuTriggerRef} className="glass-orb" aria-label="頁面清單" aria-expanded={open} aria-controls="page-menu" onClick={() => setOpen(!open)}>{open ? <X/> : <List/>}</button>
+    {open && <div ref={menuRef} id="page-menu" className="page-menu glass-card" role="menu" aria-label="所有頁面">{items.map(({ id, title, icon: Icon }) => <button key={id} role="menuitem" onClick={() => { setOpen(false); select(id); }}><Icon/>{title}</button>)}</div>}
   </div>;
 }
 

@@ -25,79 +25,154 @@ export function RangeBar({ min, max, low, high, current, label }: { min: number;
 }
 
 export type ToolbarItem = { id: string; title: string; icon: React.ComponentType<{ className?: string }> };
-export function FloatingToolbar({ items, active, onSelect }: { items: readonly ToolbarItem[]; active: string; onSelect: (id: string) => void }) {
+export function FloatingToolbar({ items, active, onSelect }: { items: readonly ToolbarItem[]; active: string; onSelect: (id: string) => void | Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [dragPosition, setDragPosition] = useState<number | null>(null);
-  const gesture = useRef<{ pointerId: number; x: number; y: number; dragging: boolean } | null>(null);
+  const [pendingIndex, setPendingIndex] = useState<number | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const gesture = useRef<{ kind: 'pointer' | 'touch'; id: number; x: number; y: number; dragging: boolean } | null>(null);
   const suppressClick = useRef(false);
+  const selectionVersion = useRef(0);
   const activeIndex = Math.max(0, items.findIndex(item => item.id === active));
-  const position = dragPosition ?? activeIndex;
+  const position = dragPosition ?? pendingIndex ?? activeIndex;
   const highlightedIndex = Math.max(0, Math.min(items.length - 1, Math.round(position)));
   const current = items[highlightedIndex];
   const dragging = dragPosition !== null;
+
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { setOpen(false); gesture.current = null; setDragPosition(null); }
     };
     window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close);
   }, []);
+
   function select(id: string) {
-    if (id !== active) onSelect(id);
+    const ticket = ++selectionVersion.current;
+    if (id === active) { setPendingIndex(null); return; }
+    setPendingIndex(items.findIndex(item => item.id === id));
+    // Hold the indicator on the chosen item until navigation (including a draft guard) finishes.
+    void Promise.resolve(onSelect(id)).catch(() => {}).finally(() => {
+      if (selectionVersion.current === ticket) setPendingIndex(null);
+    });
   }
-  function positionAt(event: PointerEvent<HTMLElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width || !items.length) return activeIndex;
-    const normal = (event.clientX - rect.left) / rect.width * items.length - 0.5;
+  function positionAt(clientX: number) {
+    const rect = navRef.current?.getBoundingClientRect();
+    if (!rect?.width || !items.length) return activeIndex;
+    const normal = (clientX - rect.left) / rect.width * items.length - 0.5;
     return Math.max(0, Math.min(items.length - 1, normal));
   }
+  function finishAt(clientX: number) {
+    gesture.current = null;
+    suppressClick.current = true;
+    const target = items[Math.round(positionAt(clientX))];
+    setDragPosition(null);
+    if (target) select(target.id);
+  }
   function startGesture(event: PointerEvent<HTMLElement>) {
-    if (!event.isPrimary || event.button !== 0) return;
+    // Mobile touch uses native touch events below. Mouse and pen keep pointer capture.
+    if (event.pointerType === 'touch' || !event.isPrimary || event.button !== 0) return;
     suppressClick.current = false;
-    gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+    gesture.current = { kind: 'pointer', id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
   }
   function moveGesture(event: PointerEvent<HTMLElement>) {
     const g = gesture.current;
-    if (!g || g.pointerId !== event.pointerId) return;
+    if (g?.kind !== 'pointer' || g.id !== event.pointerId) return;
     const dx = Math.abs(event.clientX - g.x), dy = Math.abs(event.clientY - g.y);
     if (!g.dragging) {
       if (dy >= 10 && dy > dx) { gesture.current = null; return; }
-      if (dx < 6 || dx <= dy) return;
+      if (dx < 5 || dx <= dy) return;
       g.dragging = true;
       setOpen(false);
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional on older browsers */ }
     }
     event.preventDefault();
-    setDragPosition(positionAt(event));
+    setDragPosition(positionAt(event.clientX));
   }
   function endGesture(event: PointerEvent<HTMLElement>) {
     const g = gesture.current;
-    if (!g || g.pointerId !== event.pointerId) return;
-    gesture.current = null;
-    if (!g.dragging) return; // Normal taps retain the button's native click.
-    suppressClick.current = true;
+    if (g?.kind !== 'pointer' || g.id !== event.pointerId) return;
+    if (!g.dragging) { gesture.current = null; return; } // A tap uses the native button click.
     event.preventDefault();
-    const target = items[Math.round(positionAt(event))];
-    setDragPosition(null);
+    finishAt(event.clientX);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    if (target) select(target.id);
   }
   function cancelGesture(event: PointerEvent<HTMLElement>) {
-    if (gesture.current?.pointerId !== event.pointerId) return;
+    const g = gesture.current;
+    if (g?.kind !== 'pointer' || g.id !== event.pointerId) return;
+    // A child button can lose its implicit capture when capture is transferred to the nav.
+    if (event.type === 'lostpointercapture' && event.target !== event.currentTarget) return;
     gesture.current = null; setDragPosition(null);
   }
+
+  // Native non-passive touchmove makes dragging reliable on iOS Safari as well as Android.
+  // Touch events remain associated with the original surface even when the finger leaves it.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const findTouch = (list: TouchList, id: number) => Array.from(list).find(touch => touch.identifier === id);
+    const touchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) { gesture.current = null; setDragPosition(null); return; }
+      const touch = event.changedTouches[0];
+      if (!touch) return;
+      suppressClick.current = false;
+      gesture.current = { kind: 'touch', id: touch.identifier, x: touch.clientX, y: touch.clientY, dragging: false };
+    };
+    const touchMove = (event: TouchEvent) => {
+      const g = gesture.current;
+      if (g?.kind !== 'touch') return;
+      const touch = findTouch(event.touches, g.id);
+      if (!touch) return;
+      const dx = Math.abs(touch.clientX - g.x), dy = Math.abs(touch.clientY - g.y);
+      if (!g.dragging) {
+        if (dy >= 12 && dy > dx) { gesture.current = null; setDragPosition(null); return; }
+        if (dx < 5 || dx <= dy) return;
+        g.dragging = true;
+        setOpen(false);
+      }
+      if (event.cancelable) event.preventDefault();
+      setDragPosition(positionAt(touch.clientX));
+    };
+    const touchEnd = (event: TouchEvent) => {
+      const g = gesture.current;
+      if (g?.kind !== 'touch') return;
+      const touch = findTouch(event.changedTouches, g.id);
+      if (!touch) return;
+      const dx = Math.abs(touch.clientX - g.x), dy = Math.abs(touch.clientY - g.y);
+      if (!g.dragging && !(dx >= 5 && dx > dy)) { gesture.current = null; return; }
+      if (event.cancelable) event.preventDefault();
+      finishAt(touch.clientX);
+    };
+    const touchCancel = (event: TouchEvent) => {
+      const g = gesture.current;
+      if (g?.kind !== 'touch' || !findTouch(event.changedTouches, g.id)) return;
+      gesture.current = null; setDragPosition(null);
+    };
+    nav.addEventListener('touchstart', touchStart, { passive: true });
+    nav.addEventListener('touchmove', touchMove, { passive: false });
+    nav.addEventListener('touchend', touchEnd, { passive: false });
+    nav.addEventListener('touchcancel', touchCancel, { passive: true });
+    return () => {
+      nav.removeEventListener('touchstart', touchStart);
+      nav.removeEventListener('touchmove', touchMove);
+      nav.removeEventListener('touchend', touchEnd);
+      nav.removeEventListener('touchcancel', touchCancel);
+    };
+  }, [items, active, onSelect]);
+
   function interceptClick(event: MouseEvent<HTMLElement>) {
     if (suppressClick.current && event.detail !== 0) {
       suppressClick.current = false; event.preventDefault(); event.stopPropagation();
     }
   }
+  const slotPercent = 100 / Math.max(1, items.length);
   return <div className="floating-toolbar">
     <button className="glass-orb toolbar-home-orb" aria-label="返回首頁" onClick={() => select(items[0].id)}><Home/></button>
     <div className="toolbar-capsule">
       <div className="toolbar-current"><span>{current?.title}</span></div>
-      <nav className="toolbar-scrubber" aria-label="主要導覽" data-dragging={dragging} style={{ '--toolbar-count': items.length, '--toolbar-position': position } as CSSProperties}
+      <nav ref={navRef} className="toolbar-scrubber" aria-label="主要導覽" data-dragging={dragging} style={{ '--toolbar-count': items.length, '--toolbar-slot': `${slotPercent}%`, '--toolbar-left': `${slotPercent * position}%` } as CSSProperties}
         onPointerDown={startGesture} onPointerMove={moveGesture} onPointerUp={endGesture}
         onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture}
-        onPointerLeave={event => { if (!gesture.current?.dragging) cancelGesture(event); }}
+        onPointerLeave={event => { if (gesture.current?.kind === 'pointer' && !gesture.current.dragging) cancelGesture(event); }}
         onClickCapture={interceptClick}>
         {dragging && <span className="toolbar-drag-label" aria-hidden="true">{current?.title}</span>}
         {items.map(({ id, title, icon: Icon }, index) => <button key={id} type="button" className={`toolbar-item ${id === active ? 'active' : ''} ${index === highlightedIndex ? 'highlighted' : ''}`} aria-label={title} title={title} aria-current={id === active ? 'page' : undefined} onClick={() => select(id)}><Icon/><span className="page-dot"/></button>)}

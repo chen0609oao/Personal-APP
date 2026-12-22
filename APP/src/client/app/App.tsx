@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, Sprout, MoonStar } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, Sprout, MoonStar, Type, Check } from 'lucide-react';
 import { BackgroundScene, FloatingToolbar, GlassCard, scenes, useVisualLayout, type Scene } from '../design/components';
 import { useData } from '../data/context';
 import { useDrafts, useToday } from '../components/common';
@@ -20,13 +20,53 @@ export const navigation = [
   { id: 'expenses', title: '今日開銷', icon: Wallet }, { id: 'diary', title: '日記', icon: NotebookPen },
   { id: 'fitness', title: '健身打卡', icon: Dumbbell }, { id: 'games', title: '遊戲娛樂', icon: Gamepad2 }, { id: 'settings', title: '數據與設置', icon: ChartNoAxesCombined }
 ] as const;
+const fontOptions = [
+  { id: 'huninn', label: '粉圓體' },
+  { id: 'wenkai', label: '霞鶩文楷' },
+  { id: 'serif', label: '思源宋體' },
+  { id: 'chocolate', label: '朱古力黑體' }
+] as const;
+type AppFont = typeof fontOptions[number]['id'];
+const fontPreferenceKey = 'personal-life-font';
+function initialFont(): AppFont {
+  try {
+    const saved = localStorage.getItem(fontPreferenceKey);
+    return fontOptions.find(option => option.id === saved)?.id ?? 'huninn';
+  } catch { return 'huninn'; }
+}
+
 export function App() {
   const { state, sync } = useData(), drafts = useDrafts(), today = useToday();
   const [page, setPage] = useState<Page>(() => navigation.find(n => `#${n.id}` === location.hash)?.id || 'home');
   const [dates, setDates] = useState<Record<string, string>>({});
   const [settingsTab,setSettingsTab]=useState<'stats'|'settings'>('stats'),[message,setMessage]=useState('');
   const [form, setForm] = useState<{ entity: Entity; row?: Row; date: string; gameId?: string } | null>(null);
-  const [scene, setScene] = useState<Scene>('night'), [sceneMenu, setSceneMenu] = useState(false), [scrolled, setScrolled] = useState(false);
+  const [scene, setScene] = useState<Scene>('night'), [scrolled, setScrolled] = useState(false);
+  const [font, setFont] = useState<AppFont>(initialFont);
+  const [appearanceMenu, setAppearanceMenu] = useState<'scene' | 'font' | null>(null);
+  const appearanceRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.font = font;
+    try { localStorage.setItem(fontPreferenceKey, font); } catch { /* private browsing can disallow storage */ }
+  }, [font]);
+  useEffect(() => {
+    if (!appearanceMenu) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !appearanceRef.current?.contains(event.target)) setAppearanceMenu(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAppearanceMenu(null);
+        appearanceRef.current?.querySelector<HTMLButtonElement>(appearanceMenu === 'font' ? '#font-picker-button' : '#scene-picker-button')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [appearanceMenu]);
   useVisualLayout();
   useEffect(() => {
     const update = () => {
@@ -66,7 +106,22 @@ export function App() {
   return <div className="app-shell">
     <BackgroundScene scene={scene}/>
     <div className="workspace">
-      <header className="topbar"><a className="brand" href="#home" onClick={e => { e.preventDefault(); void navigate('home'); }}><span className="brand-mark"><Sprout/></span><span>日常之間<small>{scrolled ? selected.title : '工作與生活的留白'}</small></span></a><div className="topbar-right"><span className="offline-badge"><i/>{sync?'此裝置＋私人同步':'本機模式'}</span><div className="scene-picker"><button aria-label="背景" aria-expanded={sceneMenu} aria-controls="scene-menu" onClick={() => setSceneMenu(!sceneMenu)}><MoonStar/><span>背景</span></button>{sceneMenu && <GlassCard id="scene-menu" className="scene-picker-menu" aria-label="背景選擇">{scenes.map(({ id, label, icon: Icon }) => <button key={id} aria-pressed={scene === id} onClick={() => { setScene(id); setSceneMenu(false); }}><Icon/>{label}</button>)}</GlassCard>}</div><span className="avatar">{state.settings.display_name.slice(0, 1) || '我'}</span></div></header>
+      <header className="topbar">
+        <a className="brand" href="#home" onClick={e => { e.preventDefault(); void navigate('home'); }}><span className="brand-mark"><Sprout/></span><span>日常之間<small>{scrolled ? selected.title : '工作與生活的留白'}</small></span></a>
+        <div className="topbar-right">
+          <span className="offline-badge"><i/>{sync?'此裝置＋私人同步':'本機模式'}</span>
+          <div className="appearance-controls" ref={appearanceRef}>
+            <button id="scene-picker-button" className="appearance-trigger" type="button" aria-label="背景" title="背景" aria-expanded={appearanceMenu === 'scene'} aria-controls={appearanceMenu === 'scene' ? 'scene-menu' : undefined} onClick={() => setAppearanceMenu(menu => menu === 'scene' ? null : 'scene')}><MoonStar/><span>背景</span></button>
+            <button id="font-picker-button" className="appearance-trigger" type="button" aria-label="字體" title="字體" aria-expanded={appearanceMenu === 'font'} aria-controls={appearanceMenu === 'font' ? 'font-menu' : undefined} onClick={() => setAppearanceMenu(menu => menu === 'font' ? null : 'font')}><Type/><span>字體</span></button>
+            {appearanceMenu === 'scene' && <GlassCard id="scene-menu" className="scene-picker-menu" aria-label="背景選擇">{scenes.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={scene === id} onClick={() => { setScene(id); setAppearanceMenu(null); }}><Icon/>{label}</button>)}</GlassCard>}
+            {appearanceMenu === 'font' && <GlassCard id="font-menu" className="font-picker-menu" aria-label="字體選擇">
+              <h2>字體</h2>
+              {fontOptions.map(({ id, label }) => <button type="button" key={id} className="font-option" data-font-preview={id} aria-pressed={font === id} onClick={() => { setFont(id); setAppearanceMenu(null); }}><span><strong>{label}</strong><small>日常之間 · 123</small></span>{font === id && <Check aria-hidden="true"/>}</button>)}
+            </GlassCard>}
+          </div>
+          <span className="avatar">{state.settings.display_name.slice(0, 1) || '我'}</span>
+        </div>
+      </header>
       <main className="main-content" key={`${state.generation}-${sync?.viewEpoch || 0}`}><SyncPanel/>{message&&<div className="status-banner" role="status">{message}<button className="text-button" aria-label="關閉通知" onClick={()=>setMessage('')}>關閉</button></div>}{content}{form && spec && <RecordForm key={`${form.entity}-${form.row?.id || 'new'}`} entity={form.entity} row={form.row} spec={spec} onClose={() => setForm(null)}/>}</main>
       <footer className="page-footer">日子慢慢過，生活好好記。<span>{sync ? '資料保存在此裝置，連線後同步至私人電腦' : '所有資料僅儲存於本機'}</span></footer>
     </div>

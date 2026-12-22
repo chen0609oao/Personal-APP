@@ -1,6 +1,7 @@
 /* Single source of truth. All visual sizes, colors, materials and motion live here. */
 :root {
   --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang TC", "Segoe UI", "Microsoft JhengHei", sans-serif;
+  --font-interface: "Huninn", var(--font-system);
   --type-micro: .75rem; --type-caption: .8125rem; --type-label: .875rem;
   --type-body: 1rem; --type-secondary: 1.0625rem; --type-list: 1.25rem;
   --type-title: 2.5rem; --type-heading: 1.375rem; --type-stat: 3.5rem; --type-hero: 6rem;
@@ -59,10 +60,17 @@
   --bg: var(--night-top); --panel: var(--glass-tint); --text: var(--text-primary);
   --muted: var(--text-tertiary); --border: var(--line-color); --green: var(--text-primary);
   --green-soft: var(--control-tint); --input: var(--input-tint); --shadow: var(--no-shadow);
-  font-family: var(--font-system); font-synthesis: none; color-scheme: dark;
+  font-family: var(--font-interface); font-synthesis: weight; color-scheme: dark;
   color: var(--text); background: var(--bg); font-size: 100%;
 }
 [data-theme=dark] { --glass-tint: rgb(8 16 39 / .74); --glass-sheen: rgb(255 255 255 / .07); --input-tint: rgb(3 9 25 / .5); }
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
   :root { --glass-tint: var(--glass-solid); --dialog-tint: var(--glass-solid); --text-secondary: var(--white); --text-tertiary: var(--white); --text-faint: var(--white); --glass-blur: var(--space-0); --toolbar-blur: var(--space-0); }
 }
+
+/* Apply the selected typeface at the document root, including dialogs and form controls. */
+:root[data-font="huninn"], .font-option[data-font-preview="huninn"] { --font-interface: "Huninn", var(--font-system); }
+:root[data-font="wenkai"], .font-option[data-font-preview="wenkai"] { --font-interface: "LXGW WenKai TC", "PingFang TC", "Microsoft JhengHei", serif; }
+:root[data-font="serif"], .font-option[data-font-preview="serif"] { --font-interface: "Noto Serif TC", "Songti TC", "PMingLiU", serif; }
+:root[data-font="chocolate"], .font-option[data-font-preview="chocolate"] { --font-interface: "Chocolate Classical Sans", var(--font-system); }
+.font-option { font-family: var(--font-interface); }

@@ -246,8 +246,10 @@ export function DateWeatherCard({ today }: { today: string }) {
     <GlassCard className="date-weather-card" aria-label="今天日期與天氣">
       <div className="date-weather-date">
         <span className="date-weather-year">{year}</span>
-        <time className="date-weather-day" dateTime={today}>{monthDay}</time>
-        <span className="date-weather-weekday">{weekday}</span>
+        <div className="date-weather-date-line">
+          <time className="date-weather-day" dateTime={today}>{monthDay}</time>
+          <span className="date-weather-weekday">{weekday}</span>
+        </div>
       </div>
       <div className="date-weather-side">
         <div className="date-weather-location">

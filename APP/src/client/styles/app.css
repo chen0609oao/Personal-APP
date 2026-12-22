@@ -90,3 +90,24 @@
   .game-sessions-toolbar>.swipe-segmented{align-self:flex-start}
   .game-sessions-toolbar>.date-nav{align-self:center;max-width:100%}
 }
+
+/* A third background mode uses an original, locally rendered dynamic sky. */
+.scene-picker-menu{width:min(19.5rem,calc(100vw - 2 * var(--page-gutter)))}
+.scene-picker-menu h2,.scene-picker-menu .live-weather-option,.scene-picker-menu .weather-location-option{grid-column:1/-1}
+.scene-picker-menu h2{padding:var(--space-1) var(--space-2);text-align:left}
+.scene-picker-menu button[aria-pressed=true]{background:var(--control-active);border-color:var(--glass-highlight)}
+.scene-picker-menu .live-weather-option{justify-content:flex-start;gap:var(--space-3);border-radius:var(--radius-control);padding:var(--space-3)}
+.live-weather-option span{min-width:0;flex:1;display:grid;text-align:left}
+.live-weather-option strong{font-size:var(--type-body);font-weight:var(--weight-medium)}
+.live-weather-option small,.weather-location-option small{font-size:var(--type-micro);color:var(--text-tertiary)}
+.scene-picker-menu .weather-location-option{justify-content:flex-start;border-radius:var(--radius-control);min-width:0}
+.weather-location-option span{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-weather-scene{background:#172a42}
+.live-sky-canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+.weather-precipitation{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.weather-precipitation i{position:absolute;left:var(--p-x);top:-8vh;opacity:var(--p-opacity);will-change:transform;animation-delay:var(--p-delay);animation-duration:var(--p-speed);animation-iteration-count:infinite;animation-timing-function:linear}
+.weather-rain i{width:1px;height:var(--p-length);background:linear-gradient(transparent,rgba(205,230,249,.85));animation-name:live-weather-rain}
+.weather-snow i{width:var(--p-length);height:var(--p-length);border-radius:50%;background:#e1edf4;box-shadow:0 0 3px rgba(222,241,255,.4);animation-name:live-weather-snow}
+@keyframes live-weather-rain{from{transform:translate3d(7vw,-7vh,0) rotate(14deg)}to{transform:translate3d(-19vw,120vh,0) rotate(14deg)}}
+@keyframes live-weather-snow{from{transform:translate3d(0,-7vh,0)}to{transform:translate3d(10vw,120vh,0)}}
+@media(prefers-reduced-motion:reduce){.weather-precipitation i{animation:none;will-change:auto;top:var(--p-y);transform:rotate(14deg)}}

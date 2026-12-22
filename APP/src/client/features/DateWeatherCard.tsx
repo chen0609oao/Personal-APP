@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type FormEvent, type ReactNode } from 'react';
 import { Cloud, CloudSun, CloudMoon, CloudFog, CloudRain, CloudLightning, Sun, MoonStar, Snowflake, MapPin, LocateFixed, RefreshCw, Search } from 'lucide-react';
 import { GlassCard } from '../design/components';
 import { Modal } from '../components/common';
 
 type WeatherStatus = 'idle' | 'locating' | 'loading' | 'ready' | 'error';
-type LocalWeather = { temperature: number; feelsLike: number; code: number; isDay: boolean; time: string };
+export type LocalWeather = { temperature: number; feelsLike: number; code: number; isDay: boolean; time: string };
 type WeatherPlace = { id: string; name: string; detail: string; latitude: number; longitude: number; aliases?: string[] };
 type WeatherChoice = { mode: 'gps' } | { mode: 'manual'; place: WeatherPlace } | { mode: 'skip' };
 type GeoResult = { id?: string | number; name?: string; latitude?: number; longitude?: number; country?: string; country_code?: string; admin1?: string; admin2?: string };
@@ -74,7 +74,11 @@ function describeWeather(code: number, isDay: boolean) {
   return { label: '天氣狀況未明', Icon: Cloud };
 }
 
-export function DateWeatherCard({ today }: { today: string }) {
+type WeatherContextValue = { choice: WeatherChoice | null; weather: LocalWeather | null; status: WeatherStatus; error: string; openChooser: () => void; refreshWeather: () => void };
+const WeatherContext = createContext<WeatherContextValue | null>(null);
+export function useWeather() { const value = useContext(WeatherContext); if (!value) throw new Error('WeatherProvider is missing'); return value; }
+
+export function WeatherProvider({ children }: { children: ReactNode }) {
   const [choice, setChoice] = useState<WeatherChoice | null>(readChoice);
   const choiceRef = useRef<WeatherChoice | null>(choice);
   const [chooserOpen, setChooserOpen] = useState(() => !readChoice());
@@ -162,13 +166,15 @@ export function DateWeatherCard({ today }: { today: string }) {
     };
     // A fresh session has no preferred mode and opens the chooser, without requesting GPS.
     refresh();
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refresh();
     }, 15 * 60 * 1000);
     return () => {
       ++requestId.current; abortRef.current?.abort();
       ++searchId.current; searchAbort.current?.abort();
-      window.clearInterval(timer);
+      window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible);
     };
   }, [locate, loadPlace]);
 
@@ -233,6 +239,37 @@ export function DateWeatherCard({ today }: { today: string }) {
     } finally { window.clearTimeout(timer); }
   }
 
+  const chosen = choice?.mode === 'gps' || choice?.mode === 'manual';
+  return <WeatherContext.Provider value={{ choice, weather, status, error, openChooser, refreshWeather }}>
+    {children}
+    {chooserOpen && <Modal title="選擇天氣位置" onClose={closeChooser}>
+      <div className="modal-body weather-picker">
+        <p>使用目前定位，或手動搜尋你想查看天氣的地點。</p>
+        <button type="button" className="primary weather-gps-button" onClick={chooseGPS}><LocateFixed/>使用目前定位（GPS）</button>
+        <span className="subtle">僅將約略座標提供給 Open-Meteo 查詢天氣，不儲存 GPS 座標。</span>
+        <form className="weather-search-form" onSubmit={searchPlaces}>
+          <label className="field">手動搜尋城市或行政區
+            <input type="search" aria-label="搜尋城市或行政區" value={searchText} onChange={e=>setSearchText(e.target.value)} maxLength={80} placeholder="例如高雄、桃園、東京" autoComplete="off"/>
+          </label>
+          <button type="submit" disabled={searchStatus === 'loading'}><Search/>{searchStatus === 'loading' ? '搜尋中…' : '搜尋'}</button>
+        </form>
+        <span className="subtle">輸入城市或行政區即可，不需要填寫完整住址。</span>
+        {searchNotice && <p className="weather-search-notice" role="status">{searchNotice}</p>}
+        {results.length > 0 && <div className="weather-location-results" aria-label="搜尋結果">{results.map(place => <button type="button" key={place.id} className="weather-location-result" onClick={()=>chooseManual(place)}><MapPin/><span><strong>{place.name}</strong>{place.detail && <small>{place.detail}</small>}</span></button>)}</div>}
+        {(searchStatus === 'idle' || searchStatus === 'error') && <div className="weather-popular">
+          <span className="subtle">常用地點</span>
+          <div>{popularPlaces.map(place => <button type="button" key={place.id} onClick={()=>chooseManual(place)}>{place.name}</button>)}</div>
+        </div>}
+        <span className="subtle weather-source">地點資料：<a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></span>
+      </div>
+      <div className="modal-actions"><button type="button" onClick={closeChooser}>{chosen ? '取消' : '稍後設定'}</button></div>
+    </Modal>}
+  </WeatherContext.Provider>;
+}
+
+
+export function DateWeatherCard({ today }: { today: string }) {
+  const { choice, weather, status, error, openChooser, refreshWeather } = useWeather();
   const date = new Date(`${today}T12:00:00`);
   const year = date.toLocaleDateString('zh-TW', { year: 'numeric' });
   const monthDay = date.toLocaleDateString('zh-TW', { month: 'long', day: 'numeric' });
@@ -242,7 +279,7 @@ export function DateWeatherCard({ today }: { today: string }) {
   const busy = status === 'locating' || status === 'loading';
   const chosen = choice?.mode === 'gps' || choice?.mode === 'manual';
   const locationName = choice?.mode === 'manual' ? choice.place.name : choice?.mode === 'gps' ? '目前位置' : '尚未選擇地點';
-  return <>
+  return (
     <GlassCard className="date-weather-card" aria-label="今天日期與天氣">
       <div className="date-weather-date">
         <span className="date-weather-year">{year}</span>
@@ -267,27 +304,5 @@ export function DateWeatherCard({ today }: { today: string }) {
         <div className="date-weather-meta">{weather?.time ? <span>資料時間 {weather.time}（地點當地）{busy ? ' · 更新中' : ''}</span> : choice?.mode === 'manual' ? <span>{choice.place.detail}</span> : <span>可使用定位或手動搜尋城市。</span>}<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></div>
       </div>
     </GlassCard>
-    {chooserOpen && <Modal title="選擇天氣位置" onClose={closeChooser}>
-      <div className="modal-body weather-picker">
-        <p>使用目前定位，或手動搜尋你想查看天氣的地點。</p>
-        <button type="button" className="primary weather-gps-button" onClick={chooseGPS}><LocateFixed/>使用目前定位（GPS）</button>
-        <span className="subtle">僅將約略座標提供給 Open-Meteo 查詢天氣，不儲存 GPS 座標。</span>
-        <form className="weather-search-form" onSubmit={searchPlaces}>
-          <label className="field">手動搜尋城市或行政區
-            <input type="search" aria-label="搜尋城市或行政區" value={searchText} onChange={e=>setSearchText(e.target.value)} maxLength={80} placeholder="例如高雄、桃園、東京" autoComplete="off"/>
-          </label>
-          <button type="submit" disabled={searchStatus === 'loading'}><Search/>{searchStatus === 'loading' ? '搜尋中…' : '搜尋'}</button>
-        </form>
-        <span className="subtle">輸入城市或行政區即可，不需要填寫完整住址。</span>
-        {searchNotice && <p className="weather-search-notice" role="status">{searchNotice}</p>}
-        {results.length > 0 && <div className="weather-location-results" aria-label="搜尋結果">{results.map(place => <button type="button" key={place.id} className="weather-location-result" onClick={()=>chooseManual(place)}><MapPin/><span><strong>{place.name}</strong>{place.detail && <small>{place.detail}</small>}</span></button>)}</div>}
-        {(searchStatus === 'idle' || searchStatus === 'error') && <div className="weather-popular">
-          <span className="subtle">常用地點</span>
-          <div>{popularPlaces.map(place => <button type="button" key={place.id} onClick={()=>chooseManual(place)}>{place.name}</button>)}</div>
-        </div>}
-        <span className="subtle weather-source">地點資料：<a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> · <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></span>
-      </div>
-      <div className="modal-actions"><button type="button" onClick={closeChooser}>{chosen ? '取消' : '稍後設定'}</button></div>
-    </Modal>}
-  </>;
+  );
 }

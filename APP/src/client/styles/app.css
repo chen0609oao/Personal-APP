@@ -193,3 +193,16 @@
 .focus-duration{max-width:9rem;text-align:left}
 .page-menu{max-height:min(66dvh,36rem);overflow-y:auto;overscroll-behavior:contain}
 @media(max-width:600px){.tool-sort-row{grid-template-columns:2.3rem 1.15rem minmax(0,1fr) auto;gap:.4rem}.tool-sort-arrows{display:none}.tool-sort-title small{font-size:.7rem}.tool-visibility-toggle{padding:.4rem .55rem;font-size:var(--type-caption)}.tool-visibility-toggle svg{width:.85rem;height:.85rem}.calendar-day{min-height:2.8rem}.tool-record{padding:.65rem}.tool-manage-actions button{padding:.5rem .7rem;font-size:var(--type-label)}}
+
+/* The home calendar replaces the oversized empty welcome/progress space. */
+.home-welcome-compact{min-height:0;padding:clamp(1rem,3vw,2rem) var(--space-3);margin-bottom:var(--space-3)}
+.home-planning-calendar{margin-bottom:var(--content-gap);min-width:0}
+.home-calendar-heading{margin-bottom:var(--space-3)}
+.home-calendar-agenda,.calendar-events{margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--border);min-width:0}
+.calendar-agenda-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem}
+.calendar-agenda-head h3{font-size:var(--type-body);margin:0}
+.calendar-agenda-head .text-button{flex-shrink:0;white-space:nowrap}
+.calendar-empty{margin:.4rem 0 .1rem;overflow-wrap:anywhere}
+.planning-calendar-card{min-width:0}
+.home-planning-calendar .calendar-day{min-height:clamp(2.55rem,6vw,3.3rem)}
+@media(max-width:480px){.home-welcome-compact{padding:.85rem .35rem 1rem}.home-planning-calendar .calendar-grid{gap:.16rem}.home-planning-calendar .calendar-day{min-height:2.6rem}.home-planning-calendar .calendar-agenda-head .text-button{font-size:var(--type-label);padding:.3rem .4rem}.calendar-toolbar{gap:.15rem}}

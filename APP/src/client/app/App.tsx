@@ -18,7 +18,7 @@ import { SyncPanel } from '../components/SyncPanel';
 
 import {navigation, toolCatalog, fixedHome, fixedSettings, isRecordTool, type Page} from '../tools/catalog';
 import {useTools} from '../tools/workspace';
-import {CalendarPage,ExtraRecordsPage} from '../tools/ExtraTools';
+import {ExtraRecordsPage} from '../tools/ExtraTools';
 import {FocusPage} from '../tools/FocusPage';
 import {NotesPage} from '../tools/NotesPage';
 export type {Page} from '../tools/catalog';
@@ -49,7 +49,9 @@ export function App() {
   const {layout}=useTools();
   const enabled=layout.filter(t=>t.enabled).map(t=>t.id);
   const visibleNavigation=[fixedHome,...enabled.map(id=>toolCatalog.find(t=>t.id===id)!),fixedSettings];
-  const [page, setPage] = useState<Page>(() => visibleNavigation.find(n => `#${n.id}` === location.hash)?.id || 'home');
+  const resolvePage=()=>visibleNavigation.find(n=>`#${n.id}`===(location.hash==='#calendar'?'#plans':location.hash))?.id||'home';
+  const [page,setPage]=useState<Page>(resolvePage);
+  useEffect(()=>{if(location.hash==='#calendar')history.replaceState(null,'',`#${page}`);},[page]);
   const [dates, setDates] = useState<Record<string, string>>({});
   const [settingsTab,setSettingsTab]=useState<'stats'|'settings'|'tools'>('stats'),[message,setMessage]=useState('');
   const [form, setForm] = useState<{ entity: Entity; row?: Row; date: string; gameId?: string } | null>(null);
@@ -104,9 +106,9 @@ export function App() {
     if (date) setDates(v => ({ ...v, [next]: date }));
     setPage(next); if (push) history.pushState(null, '', `#${next}`);
   }
-  useEffect(() => { const pop = () => { const next = visibleNavigation.find(n => `#${n.id}` === location.hash)?.id || 'home'; void navigate(next, undefined, false); }; window.addEventListener('popstate', pop); return () => window.removeEventListener('popstate', pop); });
+  useEffect(() => { const pop = () => { const next = resolvePage(); void navigate(next, undefined, false); }; window.addEventListener('popstate', pop); return () => window.removeEventListener('popstate', pop); });
   async function setDate(date: string) { if (await drafts.leave()) setDates(v => ({ ...v, [page]: date })); }
-  const openPlan = (row?: Row) => setForm({ entity: 'plans', row, date: page === 'home' ? today : dates.plans || today });
+  const openPlan = (row?: Row, date?:string) => setForm({ entity: 'plans', row, date: date || (page === 'home' ? today : dates.plans || today) });
   const openExpense = (row?: Row) => setForm({ entity: 'expenses', row, date: page === 'home' ? today : dates.expenses || today });
   let content;
   if (page === 'home') content = <Dashboard today={today} navigate={(next,date) => void navigate(next,date)} onPlan={openPlan} onExpense={() => openExpense()} enabled={enabled} onManage={()=>{setSettingsTab('tools');void navigate('settings');}}/>;
@@ -115,7 +117,6 @@ export function App() {
   else if (page === 'diary') content = <DiaryPage date={dates.diary || today} setDate={date => void setDate(date)}/>;
   else if (page === 'fitness') content = <FitnessPage date={dates.fitness || today} setDate={date => void setDate(date)} onForm={row=>setForm({entity:'workouts',row,date:dates.fitness||today})}/>;
   else if (page === 'games') content = <GamesPage date={dates.games || today} setDate={date=>void setDate(date)} initialSessions={Boolean(dates.games)} onForm={(entity,row,gameId)=>setForm({entity,row,gameId,date:dates.games||today})}/>;
-  else if(page==='calendar') content=<CalendarPage today={today} onPlan={date=>void navigate('plans',date)}/>;
   else if(page==='notes') content=<NotesPage/>;
   else if(page==='focus') content=<FocusPage today={today}/>;
   else if(isRecordTool(page)) content=<ExtraRecordsPage key={page} tool={page} today={today}/>;

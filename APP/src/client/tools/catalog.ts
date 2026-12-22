@@ -1,12 +1,11 @@
 import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, CalendarDays, StickyNote, ListChecks, Timer, Target, BookOpen, Moon, ShoppingCart, Hourglass, Camera, Plane, PiggyBank } from 'lucide-react';
 
 export const toolCatalog = [
-  {id:'plans',title:'今日規劃',icon:CalendarCheck2,description:'待辦事項與每日計劃'},
+  {id:'plans',title:'今日規劃',icon:CalendarCheck2,description:'行事曆、行程與每日計畫'},
   {id:'expenses',title:'今日開銷',icon:Wallet,description:'消費紀錄與支出統計'},
   {id:'diary',title:'日記',icon:NotebookPen,description:'心情、日記與生活紀錄'},
   {id:'fitness',title:'健身打卡',icon:Dumbbell,description:'運動內容與時間'},
   {id:'games',title:'遊戲娛樂',icon:Gamepad2,description:'遊戲清單與遊玩時間'},
-  {id:'calendar',title:'行事曆',icon:CalendarDays,description:'行程、約會與重要活動'},
   {id:'notes',title:'備忘錄',icon:StickyNote,description:'靈感、筆記與提醒'},
   {id:'habits',title:'習慣養成',icon:ListChecks,description:'每日打卡與連續天數'},
   {id:'focus',title:'專注計時',icon:Timer,description:'番茄鐘與專注紀錄'},
@@ -31,8 +30,20 @@ export const layoutKey='personal-life-tools-layout-v1';
 export function normalizeLayout(input:unknown):ToolOption[]{
   const defaults=defaultLayout(),ids=new Set(defaults.map(t=>t.id));
   if(!Array.isArray(input))return defaults;
+  // Older versions stored calendar and plans separately. Merge their visibility
+  // without touching records; retain the active tool's preferred navigation slot.
+  const oldPlan=input.find(item=>item?.id==='plans'&&typeof item.enabled==='boolean');
+  const oldCalendar=input.find(item=>item?.id==='calendar'&&typeof item.enabled==='boolean');
+  const useCalendarSlot=Boolean(oldCalendar&&(!oldPlan||(!oldPlan.enabled&&oldCalendar.enabled)));
+  const planEnabled=Boolean(oldPlan?.enabled||oldCalendar?.enabled);
   const seen=new Set<ToolId>(),result:ToolOption[]=[];
-  for(const item of input){if(!item||!ids.has(item.id)||seen.has(item.id)||typeof item.enabled!=='boolean')continue;seen.add(item.id);result.push({id:item.id,enabled:item.enabled});}
+  for(const item of input){
+    if(!item||typeof item.enabled!=='boolean')continue;
+    if(item.id==='calendar'&&!useCalendarSlot||item.id==='plans'&&useCalendarSlot)continue;
+    const id=item.id==='calendar'?'plans':item.id;
+    if(!ids.has(id)||seen.has(id))continue;
+    seen.add(id);result.push({id,enabled:id==='plans'?planEnabled:item.enabled});
+  }
   return [...result,...defaults.filter(t=>!seen.has(t.id))];
 }
 export function readLayout():ToolOption[]{try{return normalizeLayout(JSON.parse(localStorage.getItem(layoutKey)||'null'));}catch{return defaultLayout();}}

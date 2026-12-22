@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, Sprout, MoonStar, Type, Check, CloudSun, MapPin } from 'lucide-react';
-import { BackgroundScene, FloatingToolbar, GlassCard, scenes, useVisualLayout, type Scene } from '../design/components';
+import { FloatingToolbar, GlassCard, scenes, useVisualLayout, type Scene } from '../design/components';
 import { useData } from '../data/context';
 import { useWeather } from '../features/DateWeatherCard';
 import { WeatherBackdrop, skyCondition, skyLabels } from '../design/WeatherBackdrop';
@@ -114,7 +114,7 @@ export function App() {
   else content = <SettingsPage today={today} tab={settingsTab} onTabChange={setSettingsTab} onMessage={setMessage}/>;
   const spec = form ? form.entity==='games'?gameSpec(form.row):form.entity==='game_sessions'?sessionSpec(form.date,state.tables.games,form.row,form.gameId):(form.entity==='expenses'?expenseSpec:form.entity==='workouts'?workoutSpec:planSpec)(form.date,form.row) : null;
   return <div className="app-shell">
-    {scene === 'weather' && weather ? <WeatherBackdrop weather={weather}/> : <BackgroundScene scene={scene === 'weather' ? 'night' : scene}/>}
+    <WeatherBackdrop weather={weather} mode={scene}/>
     <div className="workspace">
       <header className="topbar">
         <a className="brand" href="#home" onClick={e => { e.preventDefault(); void navigate('home'); }}><span className="brand-mark"><Sprout/></span><span>日常之間<small>{scrolled ? selected.title : '工作與生活的留白'}</small></span></a>

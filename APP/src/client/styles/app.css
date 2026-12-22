@@ -111,3 +111,14 @@
 @keyframes live-weather-rain{from{transform:translate3d(7vw,-7vh,0) rotate(14deg)}to{transform:translate3d(-19vw,120vh,0) rotate(14deg)}}
 @keyframes live-weather-snow{from{transform:translate3d(0,-7vh,0)}to{transform:translate3d(10vw,120vh,0)}}
 @media(prefers-reduced-motion:reduce){.weather-precipitation i{animation:none;will-change:auto;top:var(--p-y);transform:rotate(14deg)}}
+
+
+/* Keep celestial bodies stationary, and drift the two oversized cloud layers
+   independently. The overscan keeps every edge filled on phones and tablets. */
+.live-cloud-canvas{position:absolute;display:block;width:126%;height:118%;left:-13%;top:-9%;pointer-events:none;will-change:transform;transform-origin:center;animation-iteration-count:infinite;animation-direction:alternate;animation-timing-function:linear}
+.live-cloud-far{animation-name:sky-cloud-far-drift;animation-duration:116s;animation-delay:-27s}
+.live-cloud-near{animation-name:sky-cloud-near-drift;animation-duration:68s;animation-delay:-19s}
+.live-sky-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(7,13,30,.14),rgba(7,13,30,.25) 40%,rgba(7,13,30,.46))}
+@keyframes sky-cloud-far-drift{from{transform:translate3d(-5vw,1.2vh,0)}to{transform:translate3d(5vw,-1.8vh,0)}}
+@keyframes sky-cloud-near-drift{from{transform:translate3d(-8vw,-2vh,0)}to{transform:translate3d(8vw,2vh,0)}}
+@media(prefers-reduced-motion:reduce){.live-cloud-canvas{animation:none;transform:none;will-change:auto}}

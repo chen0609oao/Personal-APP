@@ -41,23 +41,42 @@ function radial(ctx: CanvasRenderingContext2D, x: number, y: number, radius: num
   ctx.fillStyle = gradient; ctx.fillRect(x-radius, y-radius, radius*2, radius*2);
 }
 function paintMoon(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  radial(ctx, x, y, r * 3, [[0,'rgba(210,226,251,.18)'],[.36,'rgba(210,226,251,.08)'],[1,'rgba(210,226,251,0)']]);
-  const diameter = 128, moon = document.createElement('canvas');
-  moon.width = moon.height = diameter;
-  const m = moon.getContext('2d'); if (!m) return;
-  const image = m.createImageData(diameter, diameter);
-  for (let j=0;j<diameter;j++) for(let i=0;i<diameter;i++){
-    const nx=(i+.5-diameter/2)/(diameter/2), ny=(j+.5-diameter/2)/(diameter/2);
-    const rr=nx*nx+ny*ny, k=(j*diameter+i)*4;
-    if(rr>=1) continue;
-    const z=Math.sqrt(1-rr);
-    const terrain=fractal(nx*4+10,ny*4+8,46);
-    const maria=smooth((terrain-.35)*4);
-    const fine=noise(nx*26+40, ny*26+28, 98);
-    const light=Math.max(.35, .75*z-.20*nx-.12*ny+.46);
-    const base=(220-75*maria+18*(fine-.5))*light;
-    image.data[k]=base*.95; image.data[k+1]=base*.99; image.data[k+2]=base*1.05;
-    image.data[k+3]=Math.round(smooth((1-Math.sqrt(rr))*45)*255);
+  radial(ctx, x, y, r*3.1, [[0,'rgba(218,231,255,.19)'],[.36,'rgba(207,224,254,.07)'],[1,'rgba(210,226,251,0)']]);
+  const diameter=192, moon=document.createElement('canvas');
+  moon.width=moon.height=diameter;
+  const m=moon.getContext('2d'); if(!m)return;
+  const image=m.createImageData(diameter,diameter);
+  // Overlapping basalt plains, fine relief and softly illuminated impact craters.
+  const craters=Array.from({length:55},(_,i)=>({
+    x:(hash(i,2,83)-.5)*1.85,y:(hash(i,5,83)-.5)*1.85,
+    r:.014+Math.pow(hash(i,8,83),2.8)*.117,
+    depth:7+hash(i,9,83)*18
+  })).filter(c=>c.x*c.x+c.y*c.y<.89);
+  const basins=[[-.42,-.18,.39,.26],[-.28,.40,.24,.32],[.32,-.34,.25,.23],[.38,.10,.25,.27],[-.07,-.48,.17,.18]];
+  for(let j=0;j<diameter;j++)for(let i=0;i<diameter;i++){
+    const nx=(i+.5-diameter/2)/(diameter/2),ny=(j+.5-diameter/2)/(diameter/2),rr=nx*nx+ny*ny,k=(j*diameter+i)*4;
+    if(rr>=1)continue;
+    const z=Math.sqrt(1-rr), terrain=fractal(nx*5+10,ny*5+8,46),fine=fractal(nx*31+40,ny*31+28,98);
+    let basalt=0;
+    for(const [bx,by,rx,ry] of basins){
+      const distance=((nx-bx)/rx)**2+((ny-by)/ry)**2;
+      basalt=Math.max(basalt, smooth((1.25-distance+(terrain-.43)*1.6)*1.1));
+    }
+    let relief=0;
+    for(const crater of craters){
+      const dx=nx-crater.x,dy=ny-crater.y;
+      if(Math.abs(dx)>crater.r*1.4||Math.abs(dy)>crater.r*1.4)continue;
+      const d=Math.hypot(dx,dy)/crater.r;
+      if(d>1.3)continue;
+      const rim=Math.exp(-((d-.93)**2)/.021);
+      const inner=Math.exp(-((d-.65)**2)/.075);
+      const lit=(dx*.7+dy*.55)/(crater.r||1);
+      relief+=crater.depth*(rim*(.26-lit*.62)+inner*(-.28+lit*.6));
+    }
+    const illumination=.77+.23*z-.13*nx-.10*ny;
+    const base=(218-57*basalt+41*(terrain-.48)+32*(fine-.45)+relief)*illumination;
+    image.data[k]=base*.95;image.data[k+1]=base*.98;image.data[k+2]=base*1.035;
+    image.data[k+3]=Math.round(smooth((1-Math.sqrt(rr))*50)*255);
   }
   m.putImageData(image,0,0);ctx.drawImage(moon,x-r,y-r,r*2,r*2);
 }
@@ -66,75 +85,78 @@ function paintSky(canvas: HTMLCanvasElement, condition: SkyCondition, isDay: boo
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   // Bound the texture raster on large screens; retain crisp stars and moon.
-  const ratio=Math.min(1.25, 1100/Math.max(rect.width,rect.height));
+  const ratio=Math.min(1.5, 1280/Math.max(rect.width,rect.height));
   const w=Math.max(1,Math.round(rect.width*ratio)), h=Math.max(1,Math.round(rect.height*ratio));
   canvas.width=w;canvas.height=h;
   const ctx=canvas.getContext('2d'); if(!ctx) return;
   const dense=condition==='overcast'||condition==='rain'||condition==='thunder'||condition==='snow'||condition==='fog';
   const dark=condition==='thunder';
-  const tones=isDay?(dark?['#293744','#515866']:dense?['#405b73','#8191a0']:['#275f98','#91b9ce']):(dark?['#111724','#2e3548']:dense?['#172334','#465468']:['#090f25','#263452']);
+  const tones=isDay?(dark?['#293744','#515866']:dense?['#405b73','#8191a0']:['#225c9a','#91c2d9']):(dark?['#111724','#2e3548']:dense?['#172334','#465468']:['#060c20','#273650']);
   const sky=ctx.createLinearGradient(0,0,w*.20,h);
   sky.addColorStop(0,tones[0]);sky.addColorStop(1,tones[1]);ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
   const lightX=w*.76,lightY=h*.13;
   if(isDay && !dense) {
-    const r=Math.min(w,h)*.065;
-    radial(ctx,lightX,lightY,r*5.5,[[0,'rgba(255,240,203,.76)'],[.17,'rgba(255,236,197,.32)'],[.45,'rgba(255,226,170,.09)'],[1,'rgba(255,240,200,0)']]);
+    const r=Math.min(w,h)*.043;
+    radial(ctx,lightX,lightY,r*7.5,[[0,'rgba(255,240,203,.76)'],[.17,'rgba(255,236,197,.32)'],[.45,'rgba(255,226,170,.09)'],[1,'rgba(255,240,200,0)']]);
     radial(ctx,lightX,lightY,r,[[0,'rgba(255,253,239,1)'],[.8,'rgba(255,249,218,.95)'],[1,'rgba(255,237,184,0)']]);
   } else if(!isDay && !dense) {
-    const count=Math.min(300,Math.round(w*h/5200)+85);
+    const count=Math.min(650,Math.round(w*h/2050)+170);
     for(let i=0;i<count;i++){
       const x=hash(i,4,8)*w,y=hash(i,18,27)*h;
-      const brightness=hash(i,9,51), r=.35+Math.pow(brightness,6)*1.12;
-      ctx.fillStyle='rgba(227,239,255,'+(.18+.56*brightness)*(1-.48*y/h)+')';
+      const brightness=hash(i,9,51), r=.25+Math.pow(brightness,4.7)*1.18;
+      const tint=hash(i,12,19)>.85?'255,226,196':'225,239,255';
+      ctx.fillStyle='rgba('+tint+','+(.23+.68*brightness)*(1-.34*y/h)+')';
       ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
       if(brightness>.965) radial(ctx,x,y,3.7,[[0,'rgba(226,240,255,.25)'],[1,'rgba(226,240,255,0)']]);
     }
-    paintMoon(ctx,lightX,lightY,Math.min(w,h)*.066);
+    paintMoon(ctx,lightX,lightY,Math.min(w,h)*.081);
   }
-  // Layered volumetric-looking cloud and mist texture, with light and shadow.
-  if(condition!=='clear') {
-    const fog=condition==='fog', partly=condition==='partly-cloudy';
-    const texture=document.createElement('canvas');
-    texture.width=Math.max(160,Math.round(390*Math.min(1,w/h)));
-    texture.height=Math.max(180,Math.round(390*Math.min(1,h/w)));
-    const cc=texture.getContext('2d'); if(cc){
-      const tw=texture.width,th=texture.height,bitmap=cc.createImageData(tw,th);
-      for(let j=0;j<th;j++)for(let i=0;i<tw;i++){
-        const u=i/tw,v=j/th;
-        const x=u*4.2*Math.max(1,w/h),y=v*5.1*Math.max(1,h/w);
-        const broad=fractal(x+4.4,y+12.2,19);
-        const wisps=fractal(x*1.9+33,y*.95+27,62);
-        const n=broad*.77+wisps*.23;
-        const band=.11*Math.sin(v*12+u*2)+.045*Math.sin(v*27-u*3);
-        const threshold=partly?.45:fog?.22:dark?.25:.30;
-        const thickness=smooth((n+band-threshold)*(partly?4.9:3.9));
-        const light=smooth((fractal(x+.25,y-.24,19)-.25)*2.3);
-        const high=isDay?(dark?120:partly?230:185):(dark?88:partly?130:141);
-        const low=isDay?(dark?54:partly?110:90):(dark?31:partly?45:54);
-        const luminance=mix(low,high,light);
-        const k=(j*tw+i)*4;
-        bitmap.data[k]=luminance*.91;bitmap.data[k+1]=luminance*.99;bitmap.data[k+2]=Math.min(255,luminance*1.11+8);
-        bitmap.data[k+3]=Math.round(thickness*(fog?(.5+.5*v):partly?.78:.91)*255);
-      }
-      cc.putImageData(bitmap,0,0);ctx.drawImage(texture,0,0,w,h);
-    }
-  }
-  // A low-contrast vignette preserves legible white text on the existing glass UI.
-  const shade=ctx.createLinearGradient(0,0,0,h);
-  shade.addColorStop(0,'rgba(7,13,30,.15)');
-  shade.addColorStop(.4,'rgba(7,13,30,.25)');
-  shade.addColorStop(1,'rgba(7,13,30,.46)');
-  ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
 }
 
-export function WeatherBackdrop({ weather }: { weather: LocalWeather }) {
-  const ref=useRef<HTMLCanvasElement>(null);
-  const condition=skyCondition(weather.code),isDay=weather.isDay;
+// Clouds are separate transparent textures. CSS moves the layers independently,
+// while the horizon, sun, moon and stars remain fixed behind them.
+function paintClouds(canvas: HTMLCanvasElement, condition: SkyCondition, isDay: boolean, layer: 0|1) {
+  const width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
+  const far=layer===0, limit=far?315:430;
+  const w=Math.max(150,Math.round(limit*Math.min(1,width/height)));
+  const h=Math.max(160,Math.round(limit*Math.min(1,height/width)));
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d');if(!ctx)return;
+  const fog=condition==='fog', clear=condition==='clear', partly=condition==='partly-cloudy', dark=condition==='thunder';
+  const bitmap=ctx.createImageData(w,h),aspect=width/height;
+  const seed=far?73:19;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const u=i/w,v=j/h;
+    const x=u*(far?3.0:4.2)*Math.max(1,aspect),y=v*(far?6.2:5.1)*Math.max(1,1/aspect);
+    const broad=fractal(x+4.4,y+12.2,seed);
+    const wisps=fractal(x*1.9+33,y*.95+27,seed+43);
+    const n=broad*.77+wisps*.23;
+    const band=.10*Math.sin(v*12+u*2+layer*1.4)+.04*Math.sin(v*27-u*3);
+    const threshold=clear?(far?.48:.53):partly?(far?.43:.46):fog?.22:dark?.24:.30;
+    const thickness=smooth((n+band-threshold)*(clear?5.2:partly?4.9:3.9));
+    const light=smooth((fractal(x+.25,y-.24,seed)-.25)*2.3);
+    const high=isDay?(dark?120:(clear||partly)?244:185):(dark?88:(clear||partly)?136:141);
+    const low=isDay?(dark?54:(clear||partly)?147:90):(dark?31:(clear||partly)?43:54);
+    const luminance=mix(low,high,light);
+    // Wispy cirrus on clear nights are deliberately faint so the star field and
+    // lunar disk stay visible; low, thick rain clouds obscure the entire sky.
+    const clearFade=clear?(.68+.32*Math.sin(v*9+u*.8)**2):1;
+    const opacityScale=clear?(isDay?(far?.31:.51):(far?.18:.26)):partly?(far?.45:.81):fog?(far?.39:.65):(far?.46:.86);
+    const k=(j*w+i)*4;
+    bitmap.data[k]=luminance*.91;bitmap.data[k+1]=luminance*.99;bitmap.data[k+2]=Math.min(255,luminance*1.10+8);
+    bitmap.data[k+3]=Math.round(thickness*opacityScale*clearFade*(fog?(.5+.5*v):1)*255);
+  }
+  ctx.putImageData(bitmap,0,0);
+}
+export function WeatherBackdrop({ weather, mode='weather' }: { weather: LocalWeather | null; mode?: 'weather'|'day'|'night' }) {
+  const ref=useRef<HTMLCanvasElement>(null),farCloud=useRef<HTMLCanvasElement>(null),nearCloud=useRef<HTMLCanvasElement>(null);
+  const live=mode==='weather'?weather:null;
+  const condition=live?skyCondition(live.code):'clear',isDay=live?live.isDay:mode==='day';
   const rainy=condition==='rain'||condition==='thunder',snowy=condition==='snow';
   useEffect(()=>{
     const canvas=ref.current;if(!canvas)return;
     let frame=0;
-    const update=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>paintSky(canvas,condition,isDay));};
+    const update=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{paintSky(canvas,condition,isDay);if(farCloud.current)paintClouds(farCloud.current,condition,isDay,0);if(nearCloud.current)paintClouds(nearCloud.current,condition,isDay,1);});};
     update();
     const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update);
     observer?.observe(canvas);
@@ -142,8 +164,11 @@ export function WeatherBackdrop({ weather }: { weather: LocalWeather }) {
     return()=>{observer?.disconnect();window.removeEventListener('resize',update);cancelAnimationFrame(frame);};
   },[condition,isDay]);
   const count=condition==='thunder'?88:rainy?60:snowy?45:0;
-  return <div className="background-scene live-weather-scene" data-weather-condition={condition} data-weather-day={isDay} aria-hidden="true">
+  return <div className="background-scene live-weather-scene" data-background-mode={mode} data-weather-condition={condition} data-weather-day={isDay} aria-hidden="true">
     <canvas ref={ref} className="live-sky-canvas"/>
+    <canvas ref={farCloud} className="live-cloud-canvas live-cloud-far"/>
+    <canvas ref={nearCloud} className="live-cloud-canvas live-cloud-near"/>
+    <div className="live-sky-shade"/>
     {(rainy||snowy)&&<div className={'weather-precipitation '+(rainy?'weather-rain':'weather-snow')} key={condition}>
       {Array.from({length:count},(_,i)=><i key={i} style={{
         '--p-x':(hash(i,11,91)*110-5)+'%',

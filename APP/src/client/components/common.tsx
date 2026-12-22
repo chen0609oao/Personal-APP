@@ -6,7 +6,33 @@ import { useData } from '../data/context';
 
 export function Modal({ title, children, onClose, drawer = false, transitionName }: { title: string; children: ReactNode; onClose: () => void; drawer?: boolean; transitionName?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const el = ref.current!; el.showModal(); return () => el.close(); }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const viewport = window.visualViewport;
+    // iPhone Safari may shrink or pan the visual viewport when its keyboard opens.
+    // Keep a centered dialog inside the actual visible area without changing page data.
+    const updateViewport = () => {
+      if (drawer) return;
+      const width = viewport?.width ?? window.innerWidth;
+      const height = viewport?.height ?? window.innerHeight;
+      el.style.setProperty('--modal-view-width', `${width}px`);
+      el.style.setProperty('--modal-view-height', `${height}px`);
+      el.style.setProperty('--modal-center-x', `${(viewport?.offsetLeft ?? 0) + width / 2}px`);
+      el.style.setProperty('--modal-center-y', `${(viewport?.offsetTop ?? 0) + height / 2}px`);
+    };
+    updateViewport();
+    el.showModal();
+    viewport?.addEventListener('resize', updateViewport);
+    viewport?.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      viewport?.removeEventListener('resize', updateViewport);
+      viewport?.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+      if (el.open) el.close();
+    };
+  }, [drawer]);
   return <dialog ref={ref} className={drawer ? 'modal drawer' : 'modal'} style={{ viewTransitionName: transitionName }} onCancel={e => { e.preventDefault(); onClose(); }} aria-label={title}>
     <div className="modal-head"><h2>{title}</h2><button className="icon-button" aria-label="關閉" onClick={onClose}><X/></button></div>{children}
   </dialog>;

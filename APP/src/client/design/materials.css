@@ -22,19 +22,28 @@
 .toolbar-scrubber .toolbar-item:active,.toolbar-scrubber[data-dragging=true] .toolbar-item{transform:none}
 .toolbar-drag-label{position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);white-space:nowrap;border:var(--border-width) solid var(--glass-highlight);border-radius:var(--radius-pill);background:var(--glass-solid);padding:var(--space-2) var(--space-4);color:var(--text);font-size:var(--type-label);pointer-events:none;z-index:2}
 [data-layout=narrow] .floating-toolbar{width:min(calc(100vw - var(--space-4)),35rem)}
-[data-layout=narrow] .toolbar-home-orb{display:none}
+[data-layout=narrow] .toolbar-home-orb{display:inline-flex}
 [data-layout=narrow] .toolbar-capsule{flex:1 1 0%;width:0;min-width:0;overflow:hidden;overflow:clip;padding:var(--space-1);gap:0;touch-action:none}
-[data-layout=narrow] .toolbar-capsule .toolbar-scrubber{width:100%;flex:1;min-width:0}
+[data-layout=narrow] .toolbar-capsule .toolbar-scrubber{width:calc(var(--hit-target) * var(--toolbar-count));flex:none;min-width:100%}
 [data-layout=narrow] .toolbar-scrubber .toolbar-item{padding:var(--space-1);min-width:0}
 @media(prefers-reduced-motion:reduce){.toolbar-scrubber::before{transition:none}}
 
 /* Phone navigation must be a fixed, direct-touch control, never a native scroll strip. */
 @media(max-width:48rem){
   .floating-toolbar{width:min(calc(100vw - var(--space-4)),35rem);max-width:calc(100vw - var(--space-4));gap:var(--space-1)}
-  .floating-toolbar .toolbar-home-orb,.floating-toolbar .toolbar-current{display:none}
+  .floating-toolbar .toolbar-home-orb{display:inline-flex}
+  .floating-toolbar .toolbar-current{display:none}
   .floating-toolbar .glass-orb{flex:0 0 var(--hit-target);width:var(--hit-target);height:var(--hit-target)}
   .floating-toolbar .toolbar-capsule{flex:1 1 0%;width:0;min-width:0;gap:0;padding:var(--space-1);overflow:hidden;overflow:clip;touch-action:none;scrollbar-width:none}
   .floating-toolbar .toolbar-capsule::-webkit-scrollbar,.floating-toolbar .toolbar-scrubber::-webkit-scrollbar{display:none;width:0;height:0}
-  .floating-toolbar .toolbar-scrubber{width:100%;min-width:0;flex:1 1 0%;gap:0;touch-action:none;scrollbar-width:none}
+  .floating-toolbar .toolbar-scrubber{width:calc(var(--hit-target) * var(--toolbar-count));min-width:100%;flex:none;gap:0;touch-action:none;scrollbar-width:none}
   .floating-toolbar .toolbar-item{width:100%;min-width:0;padding:var(--space-1) 0;touch-action:none}
+}
+
+/* The home and menu orbs stay fixed; only the center track moves when held at an edge. */
+.toolbar-viewport{min-width:0;max-width:100%;flex:0 1 auto;overflow:hidden;scrollbar-width:none;scroll-behavior:auto;touch-action:none}
+.toolbar-viewport::-webkit-scrollbar{display:none;width:0;height:0}
+[data-layout=narrow] .toolbar-viewport{width:100%;flex:1 1 0%;min-width:0}
+@media(max-width:48rem){
+  .floating-toolbar .toolbar-viewport{width:100%;min-width:0;flex:1 1 0%}
 }

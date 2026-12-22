@@ -5,6 +5,7 @@ import { DataProvider } from './data/context';
 import { ConfirmProvider, DraftProvider } from './components/common';
 import { App } from './app/App';
 import { WeatherProvider } from './features/DateWeatherCard';
+import {ToolWorkspaceProvider} from './tools/workspace';
 import './styles/app.css';
 const client = new QueryClient();
-createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={client}><ConfirmProvider><DraftProvider><DataProvider><WeatherProvider><App/></WeatherProvider></DataProvider></DraftProvider></ConfirmProvider></QueryClientProvider></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={client}><ConfirmProvider><DraftProvider><DataProvider><WeatherProvider><ToolWorkspaceProvider><App/></ToolWorkspaceProvider></WeatherProvider></DataProvider></DraftProvider></ConfirmProvider></QueryClientProvider></React.StrictMode>);

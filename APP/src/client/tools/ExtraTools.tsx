@@ -1,0 +1,126 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Plus, Pencil, Trash2, Check, Circle, Search, CalendarDays, ChevronLeft, ChevronRight, ArrowUpRight, Camera } from 'lucide-react';
+import { GlassCard } from '../design/components';
+import { PageHeading, Empty, Modal, ErrorNotice, useAsk, DateNav, FormInput } from '../components/common';
+import { useData } from '../data/context';
+import { localDate, shiftDate, str } from '../../shared/domain';
+import { toolCatalog, type RecordTool } from './catalog';
+import { type ToolRecord, type Value, fieldText, fieldNumber, fieldChecks, useTools } from './workspace';
+
+type Field={key:string;label:string;type?:'text'|'date'|'time'|'number'|'textarea'|'select'|'checkbox'|'photo';required?:boolean;min?:number;max?:number;step?:number;options?:string[];initial?:Value;placeholder?:string};
+type Config={title:string;subtitle:string;singular:string;fields:Field[]};
+const title=(label:string):Field=>({key:'title',label,required:true});
+const date=(label='日期',key='date',required=true):Field=>({key,label,type:'date',required});
+const note=(label='備註'):Field=>({key:'note',label,type:'textarea'});
+const number=(key:string,label:string,required=true,min=0,step=1):Field=>({key,label,type:'number',min,step,required});
+const choice=(key:string,label:string,options:string[]):Field=>({key,label,type:'select',options,initial:options[0]});
+export const recordsConfig:Record<Exclude<RecordTool,'focus'>,Config>={
+  calendar:{title:'行事曆',subtitle:'把重要的時間留下來。',singular:'行程',fields:[title('行程名稱'),date(),{key:'time',label:'開始時間',type:'time'},{key:'location',label:'地點'},note()]},
+  habits:{title:'習慣養成',subtitle:'每天一小步，累積成自己的節奏。',singular:'習慣',fields:[title('習慣名稱'),date('開始日期'),note('想養成這個習慣的原因')]},
+  goals:{title:'目標管理',subtitle:'把想完成的事，拆成看得見的進度。',singular:'目標',fields:[title('目標名稱'),number('target','目標數量',true,1,.01),number('current','目前進度',true,0,.01),{key:'unit',label:'單位',placeholder:'例如次、頁、公里',initial:'次'},date('目標期限','date',false),note()]},
+  reading:{title:'閱讀紀錄',subtitle:'把讀過的書與想讀的書整理在一起。',singular:'書籍',fields:[title('書名'),{key:'author',label:'作者'},number('total','總頁數',false,1),number('current','已讀頁數',true),choice('status','閱讀狀態',['想讀','閱讀中','已讀完']),note('心得或摘記')]},
+  sleep:{title:'睡眠紀錄',subtitle:'記下休息的時間與自己的感受。',singular:'睡眠紀錄',fields:[date('入睡日期'),{key:'bedtime',label:'入睡時間',type:'time',required:true,initial:'23:00'},{key:'wake',label:'起床時間',type:'time',required:true,initial:'07:00'},choice('quality','睡眠感受',['普通','良好','很好','不佳']),note()]},
+  shopping:{title:'購物清單',subtitle:'把需要買的東西記下來。',singular:'物品',fields:[title('物品名稱'),number('quantity','數量',true,1),choice('category','分類',['日用品','食品','文具','衣物','電子用品','其他']),note()]},
+  countdown:{title:'重要日子',subtitle:'記得值得期待與紀念的那一天。',singular:'重要日子',fields:[title('名稱'),date(),{key:'annual',label:'每年重複（生日、紀念日）',type:'checkbox'},note()]},
+  album:{title:'生活相簿',subtitle:'把想留下的記憶收進相簿。',singular:'照片',fields:[title('照片名稱'),date(),{key:'image',label:'選擇照片',type:'photo',required:true},note('照片故事')]},
+  travel:{title:'旅行紀錄',subtitle:'收藏走過的地方與沿途的故事。',singular:'旅行',fields:[title('旅行名稱'),{key:'location',label:'旅遊地點',required:true},date('出發日期'),date('結束日期','end',false),choice('status','旅行狀態',['計劃中','旅行中','已完成']),note('行程或旅遊心得')]},
+  savings:{title:'存錢計畫',subtitle:'一步一步，接近想達成的儲蓄目標。',singular:'存錢計畫',fields:[title('計畫名稱'),number('target','目標金額（NT$）',true,.01,.01),number('current','目前累積金額（NT$）',true,0,.01),date('目標期限','date',false),note()]}
+};
+
+type Editable=Exclude<RecordTool,'focus'>;
+function initialFields(config:Config,today:string,row?:ToolRecord):Record<string,Value>{
+  const values:Record<string,Value>={...row?.fields};
+  for(const f of config.fields){if(values[f.key]!==undefined)continue;values[f.key]=f.initial??(f.type==='date'&&f.required?today:f.type==='checkbox'?false:f.key==='quantity'?1:f.key==='current'?0:'');}
+  return values;
+}
+async function photoData(file:File):Promise<string>{
+  if(!file.type.startsWith('image/'))throw Error('請選擇圖片檔案。');
+  if(file.size>30*1024*1024)throw Error('照片請小於 30 MB。');
+  const url=URL.createObjectURL(file);
+  try{const img=new Image();img.src=url;await (img.decode?img.decode():new Promise<void>((resolve,reject)=>{img.onload=()=>resolve();img.onerror=()=>reject(Error('無法讀取圖片'));}));
+    const scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);const ctx=c.getContext('2d');if(!ctx)throw Error('無法處理圖片');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.84);
+  }finally{URL.revokeObjectURL(url);}
+}
+function RecordEditor({tool,editing,today,onClose}:{tool:Editable;editing?:ToolRecord;today:string;onClose:()=>void}){
+  const config=recordsConfig[tool],tools=useTools(),[fields,setFields]=useState(()=>initialFields(config,today,editing)),[error,setError]=useState(''),[busy,setBusy]=useState(false),[photoBusy,setPhotoBusy]=useState(false);
+  function change(key:string,value:Value){setFields(prev=>({...prev,[key]:value}));}
+  async function submit(event:FormEvent){event.preventDefault();setError('');setBusy(true);try{
+    const result={...fields};
+    for(const f of config.fields){
+      const v=result[f.key];if(f.required&&(v===''||v===undefined||typeof v==='string'&&!v.trim()))throw Error('請填寫'+f.label);
+      if(f.type==='number'&&v!==''){const n=Number(v);if(!Number.isFinite(n)||n<(f.min??0)||n>(f.max??100000000000))throw Error(f.label+'數值不正確');result[f.key]=n;}
+      if(typeof v==='string'&&f.type!=='photo')result[f.key]=v.trim();
+    }
+    if(tool==='travel'&&result.end&&String(result.end)<String(result.date))throw Error('結束日期不可早於出發日期。');
+    if(tool==='calendar'&&result.date==='')throw Error('請填寫行程日期。');
+    if(tool==='reading'&&result.total!==''&&Number(result.current)>Number(result.total))throw Error('已讀頁數不可超過總頁數。');
+    if(tool==='habits'&&!Array.isArray(result.checks))result.checks=[];
+    if(tool==='shopping'&&typeof result.done!=='boolean')result.done=false;
+    await tools.save(tool,result,editing);onClose();
+  }catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  async function selectPhoto(file?:File){if(!file)return;setPhotoBusy(true);setError('');try{change('image',await photoData(file));}catch(e){setError('無法處理照片，請嘗試 JPG 或 PNG。'+(e as Error).message);}finally{setPhotoBusy(false);}}
+  return <Modal title={(editing?'編輯':'新增')+config.singular} onClose={()=>{if(!busy&&!photoBusy)onClose();}}><form className="extra-record-form" onSubmit={e=>void submit(e)}><div className="modal-body tool-editor-fields"><ErrorNotice error={error}/>{config.fields.map(f=>{
+    const v=fields[f.key]??'';
+    if(f.type==='checkbox')return <label key={f.key} className="tool-checkbox-field"><input type="checkbox" checked={Boolean(v)} onChange={e=>change(f.key,e.target.checked)}/>{f.label}</label>;
+    if(f.type==='photo')return <label className="field" key={f.key}>{f.label}{typeof v==='string'&&v.startsWith('data:image/')&&<img className="tool-photo-preview" src={v} alt="照片預覽"/>}<input type="file" accept="image/*" aria-label={f.label} onChange={e=>void selectPhoto(e.target.files?.[0])}/><small className="subtle">{photoBusy?'正在處理照片…':'照片會縮至最長邊 1600 像素，只儲存於此裝置。'}</small></label>;
+    return <label className="field" key={f.key}>{f.label}{f.required?' *':''}{f.type==='textarea'?<textarea rows={4} maxLength={20000} value={String(v)} required={f.required} onChange={e=>change(f.key,e.target.value)}/>:f.type==='select'?<select value={String(v)} onChange={e=>change(f.key,e.target.value)}>{f.options?.map(option=><option key={option}>{option}</option>)}</select>:<FormInput type={f.type??'text'} aria-label={f.label} required={f.required} min={f.type==='date'?'1900-01-01':f.min} max={f.type==='date'?'2200-12-31':f.max} step={f.step} placeholder={f.placeholder} value={String(v)} maxLength={f.type==='text'||!f.type?200:undefined} onChange={e=>change(f.key,e.target.value)}/>}</label>;
+  })}</div><div className="modal-actions"><button type="button" disabled={busy||photoBusy} onClick={onClose}>取消</button><button type="submit" className="primary" disabled={busy||photoBusy}>{busy?'儲存中…':'儲存'}</button></div></form></Modal>;
+}
+
+function dayDistance(from:string,to:string){return Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000);}
+function countdown(row:ToolRecord,today:string){const date=fieldText(row,'date');if(!date)return {date:'',days:0};let next=date;if(row.fields.annual){next=today.slice(0,4)+date.slice(4);if(next.endsWith('02-29')&&Number(next.slice(0,4))%4!==0)next=next.slice(0,4)+'-02-28';if(next<today)next=String(Number(today.slice(0,4))+1)+date.slice(4);if(next.endsWith('02-29')&&Number(next.slice(0,4))%4!==0)next=next.slice(0,4)+'-02-28';}return {date:next,days:dayDistance(today,next)};}
+function sleepMinutes(row:ToolRecord){const time=(s:string)=>{const [h,m]=s.split(':').map(Number);return h*60+m;};const start=time(fieldText(row,'bedtime')),end=time(fieldText(row,'wake'));return (end-start+1440)%1440;}
+const fmtMoney=(x:number)=>'NT$'+x.toLocaleString('zh-TW',{maximumFractionDigits:2});
+function streak(row:ToolRecord,today:string){const dates=new Set(fieldChecks(row,'checks'));let cursor=dates.has(today)?today:shiftDate(today,-1),n=0;while(dates.has(cursor)&&n<10000){n++;cursor=shiftDate(cursor,-1);}return n;}
+function Progress({current,target,label}:{current:number;target:number;label:string}){const ratio=target>0?Math.max(0,Math.min(100,current/target*100)):0;return <div className="tool-progress"><div className="tool-progress-label"><span>{label}</span><strong>{Math.round(ratio)}%</strong></div><div className="tool-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio)}><i style={{width:ratio+'%'}}/></div></div>;}
+function RowDetails({tool,row,today}:{tool:Editable;row:ToolRecord;today:string}){
+  const target=fieldNumber(row,'target'),current=fieldNumber(row,'current');
+  switch(tool){
+    case 'calendar':return <p className="subtle">{[fieldText(row,'date'),fieldText(row,'time'),fieldText(row,'location')].filter(Boolean).join(' · ')}</p>;
+    case 'habits':return <div className="habit-detail"><p className="subtle">連續 {streak(row,today)} 天 · 累積 {fieldChecks(row,'checks').length} 天</p><div className="habit-week">{Array.from({length:7},(_,i)=>{const d=shiftDate(today,i-6),done=fieldChecks(row,'checks').includes(d);return <span key={d} title={d} className={done?'habit-day checked':'habit-day'}><small>{d.slice(5).replace('-','/')}</small>{done?<Check/>:<Circle/>}</span>;})}</div></div>;
+    case 'goals':return <><p className="subtle">{fieldText(row,'date')?'期限 '+fieldText(row,'date'):''}</p><Progress current={current} target={target} label={current+' / '+target+' '+fieldText(row,'unit')}/></>;
+    case 'reading':return <><p className="subtle">{[fieldText(row,'author'),fieldText(row,'status')].filter(Boolean).join(' · ')}</p>{fieldNumber(row,'total')>0?<Progress current={current} target={fieldNumber(row,'total')} label={current+' / '+fieldNumber(row,'total')+' 頁'}/>:<p>{current} 頁已讀</p>}</>;
+    case 'sleep':{const minutes=sleepMinutes(row);return <><p className="subtle">{fieldText(row,'date')} · {fieldText(row,'bedtime')} — {fieldText(row,'wake')} · {fieldText(row,'quality')}</p><strong className="tool-large-number">{Math.floor(minutes/60)} 小時 {minutes%60} 分鐘</strong></>;}
+    case 'shopping':return <p className="subtle">{fieldText(row,'category')} · {fieldNumber(row,'quantity')} 件 · {row.fields.done?'已購買':'待購買'}</p>;
+    case 'countdown':{const value=countdown(row,today);return <><p className="subtle">{value.date}{row.fields.annual?' · 每年重複':''}</p><div className="tool-large-number">{value.days===0?'就是今天':value.days>0?'還有 '+value.days+' 天':'已過 '+Math.abs(value.days)+' 天'}</div></>;}
+    case 'album':return <p className="subtle">{fieldText(row,'date')}</p>;
+    case 'travel':return <p className="subtle">{[fieldText(row,'location'),fieldText(row,'date')+(fieldText(row,'end')?' — '+fieldText(row,'end'):''),fieldText(row,'status')].filter(Boolean).join(' · ')}</p>;
+    case 'savings':return <><p className="subtle">{fieldText(row,'date')?'期限 '+fieldText(row,'date'):''}</p><Progress current={current} target={target} label={fmtMoney(current)+' / '+fmtMoney(target)}/></>;
+  }
+}
+export function ExtraRecordsPage({tool,today}:{tool:Editable;today:string}){
+  const tools=useTools(),ask=useAsk(),config=recordsConfig[tool];
+  const [editor,setEditor]=useState<ToolRecord|'new'|null>(null),[query,setQuery]=useState(''),[error,setError]=useState(''),[filter,setFilter]=useState('全部'),[habitDate,setHabitDate]=useState(today);
+  let rows=tools.records.filter(row=>row.tool===tool);
+  const total=rows.length;
+  if(tool==='shopping'&&filter!=='全部')rows=rows.filter(row=>Boolean(row.fields.done)===(filter==='已購買'));
+  if(tool==='reading'&&filter!=='全部')rows=rows.filter(row=>row.fields.status===filter);
+  if(query.trim())rows=rows.filter(r=>Object.entries(r.fields).filter(([key,v])=>key!=='image'&&typeof v==='string').some(([,v])=>String(v).toLowerCase().includes(query.toLowerCase().trim())));
+  if(tool==='countdown')rows.sort((a,b)=>Math.abs(countdown(a,today).days)-Math.abs(countdown(b,today).days));
+  else if(tool==='sleep'||tool==='travel')rows.sort((a,b)=>fieldText(b,'date').localeCompare(fieldText(a,'date')));
+  async function remove(row:ToolRecord){if(!await ask({title:'刪除這筆'+config.singular+'？',message:'這筆紀錄將被移除。',confirm:'刪除',danger:true}))return;try{await tools.remove(row.id);}catch(e){setError((e as Error).message);}}
+  async function toggle(row:ToolRecord){try{if(tool==='shopping')await tools.save(tool,{...row.fields,done:!row.fields.done},row);if(tool==='habits'){if(habitDate<fieldText(row,'date')||habitDate>today)return;const checks=fieldChecks(row,'checks');await tools.save(tool,{...row.fields,checks:checks.includes(habitDate)?checks.filter(d=>d!==habitDate):[...checks,habitDate]},row);}}catch(e){setError((e as Error).message);}}
+  return <><PageHeading title={config.title} subtitle={config.subtitle}><button className="primary" disabled={!tools.ready} onClick={()=>setEditor('new')}><Plus/>新增{config.singular}</button></PageHeading><ErrorNotice error={error||tools.error}/>{tool==='habits'&&<div className="extra-date-center"><DateNav value={habitDate} onChange={setHabitDate}/></div>}{tool==='sleep'&&total>0&&<GlassCard className="tool-summary"><span className="stat-label">平均紀錄時長</span><div className="tool-large-number">{(tools.records.filter(r=>r.tool==='sleep').reduce((sum,r)=>sum+sleepMinutes(r),0)/total/60).toFixed(1)} 小時</div><span className="subtle">依目前所有睡眠紀錄計算</span></GlassCard>}
+    {tool==='savings'&&total>0&&<GlassCard className="tool-summary"><span className="stat-label">所有計畫累計</span><div className="tool-large-number">{fmtMoney(tools.records.filter(r=>r.tool==='savings').reduce((sum,r)=>sum+fieldNumber(r,'current'),0))}</div></GlassCard>}
+    <GlassCard><div className="tool-list-heading"><label className="search-capsule"><Search/><input aria-label={'搜尋'+config.singular} value={query} placeholder={'搜尋'+config.singular} onChange={e=>setQuery(e.target.value)}/></label>{(tool==='shopping'||tool==='reading')&&<select aria-label="狀態篩選" value={filter} onChange={e=>setFilter(e.target.value)}>{(tool==='shopping'?['全部','待購買','已購買']:['全部','想讀','閱讀中','已讀完']).map(v=><option key={v}>{v}</option>)}</select>}<span className="tag">{rows.length} 筆</span></div>
+      {!rows.length?<Empty title={tools.ready?query?'找不到符合的紀錄':'尚無'+config.singular:'讀取工具資料中'} text={tools.ready?'從新增第一筆開始。':'請稍候。'} action={tools.ready&&!query?'新增'+config.singular:undefined} onAction={()=>setEditor('new')}/>:<div className={tool==='album'?'tool-photo-grid':'tool-record-list'}>{rows.map(row=><article key={row.id} className={'tool-record'+(tool==='shopping'&&row.fields.done?' tool-record-done':'')}>
+        {tool==='album'&&typeof row.fields.image==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(row.fields.image)&&<img className="tool-album-image" src={row.fields.image} alt={fieldText(row,'title')} loading="lazy"/>}
+        <div className="tool-record-header"><h3>{fieldText(row,'title')||fieldText(row,'date')+' 睡眠'}</h3><div className="tool-record-actions">{(tool==='habits'||tool==='shopping')&&<button type="button" className={tool==='habits'&&fieldChecks(row,'checks').includes(habitDate)||tool==='shopping'&&row.fields.done?'primary':'text-button'} disabled={tool==='habits'&&(habitDate>today||habitDate<fieldText(row,'date'))} onClick={()=>void toggle(row)}>{tool==='habits'?(fieldChecks(row,'checks').includes(habitDate)?'已打卡':'打卡'):(row.fields.done?'已購買':'購買完成')}{(row.fields.done||fieldChecks(row,'checks').includes(habitDate))?<Check/>:null}</button>}<button className="icon-button" aria-label={'編輯 '+(fieldText(row,'title')||config.singular)} onClick={()=>setEditor(row)}><Pencil/></button><button className="icon-button" aria-label={'刪除 '+(fieldText(row,'title')||config.singular)} onClick={()=>void remove(row)}><Trash2/></button></div></div>
+        <RowDetails tool={tool} row={row} today={today}/>{fieldText(row,'note')&&<p className="tool-record-note">{fieldText(row,'note')}</p>}
+      </article>)}</div>}
+    </GlassCard>{editor&&<RecordEditor tool={tool} today={tool==='habits'?habitDate:today} editing={editor==='new'?undefined:editor} onClose={()=>setEditor(null)}/>}</>;
+}
+
+export function CalendarPage({today,onPlan}:{today:string;onPlan:(date:string)=>void}){
+  const tools=useTools(),data=useData(),ask=useAsk(),[selected,setSelected]=useState(today),[month,setMonth]=useState(today.slice(0,7)),[editor,setEditor]=useState<ToolRecord|'new'|null>(null),[error,setError]=useState('');
+  const events=tools.records.filter(r=>r.tool==='calendar'),plans=tools.layout.some(t=>t.id==='plans'&&t.enabled)?data.state.tables.plans:[];
+  const first=new Date(month+'-01T12:00:00'),offset=first.getDay(),cells=Array.from({length:42},(_,i)=>shiftDate(month+'-01',i-offset));
+  function step(n:number){const d=new Date(first.getFullYear(),first.getMonth()+n,1,12);setMonth(localDate(d).slice(0,7));setSelected(localDate(d));}
+  function choose(d:string){setSelected(d);setMonth(d.slice(0,7));}
+  const selectedEvents=events.filter(r=>r.fields.date===selected).sort((a,b)=>fieldText(a,'time').localeCompare(fieldText(b,'time'))),selectedPlans=plans.filter(r=>r.date===selected);
+  async function remove(r:ToolRecord){if(await ask({title:'刪除行程？',message:'此行程將被移除。',confirm:'刪除',danger:true}))try{await tools.remove(r.id);}catch(e){setError((e as Error).message);}}
+  return <><PageHeading title="行事曆" subtitle="一眼看見行程與已安排的計劃。"><button className="primary" disabled={!tools.ready} onClick={()=>setEditor('new')}><Plus/>新增行程</button></PageHeading><ErrorNotice error={error||tools.error}/><GlassCard>
+    <div className="calendar-toolbar"><button className="icon-button" aria-label="上一個月" onClick={()=>step(-1)}><ChevronLeft/></button><strong>{first.toLocaleDateString('zh-TW',{year:'numeric',month:'long'})}</strong><button className="icon-button" aria-label="下一個月" onClick={()=>step(1)}><ChevronRight/></button><button className="text-button" onClick={()=>choose(today)}>今天</button></div>
+    <div className="calendar-grid">{['日','一','二','三','四','五','六'].map(d=><span className="calendar-weekday" key={d}>{d}</span>)}{cells.map(d=>{const count=events.filter(r=>r.fields.date===d).length+plans.filter(r=>r.date===d).length;return <button key={d} aria-label={d+' '+count+' 筆行程'} aria-pressed={selected===d} data-other={d.slice(0,7)!==month} data-today={d===today} className="calendar-day" onClick={()=>choose(d)}><span>{Number(d.slice(-2))}</span>{count>0?<small>{count} 筆</small>:<small>　</small>}</button>;})}</div></GlassCard>
+    <GlassCard className="section-gap"><div className="panel-head"><h2>{selected} 的行程</h2><button className="text-button" onClick={()=>setEditor('new')}><Plus/>新增</button></div>{selectedEvents.length+selectedPlans.length===0?<Empty title="這天沒有安排" text="新增一筆行程，或從今日規劃安排待辦。"/>:<div className="tool-record-list">{selectedEvents.map(row=><article className="tool-record" key={row.id}><div className="tool-record-header"><h3>{fieldText(row,'title')}</h3><div className="tool-record-actions"><button className="icon-button" aria-label="編輯行程" onClick={()=>setEditor(row)}><Pencil/></button><button className="icon-button" aria-label="刪除行程" onClick={()=>void remove(row)}><Trash2/></button></div></div><RowDetails tool="calendar" row={row} today={today}/><p className="tool-record-note">{fieldText(row,'note')}</p></article>)}{selectedPlans.map(row=><article className="tool-record" key={row.id}><div className="tool-record-header"><h3>{str(row,'title')}</h3><button className="text-button" onClick={()=>onPlan(selected)}><ArrowUpRight/>查看計劃</button></div><p className="subtle">{str(row,'planned_time')||'不指定時間'} · {row.completed?'已完成':'待完成'}</p></article>)}</div>}</GlassCard>{editor&&<RecordEditor tool="calendar" today={selected} editing={editor==='new'?undefined:editor} onClose={()=>setEditor(null)}/>}</>;
+}

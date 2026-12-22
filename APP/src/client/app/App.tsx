@@ -16,12 +16,13 @@ import { GamesPage } from '../features/games';
 import { SettingsPage } from '../features/settings';
 import { SyncPanel } from '../components/SyncPanel';
 
-export type Page = 'home' | 'plans' | 'expenses' | 'diary' | 'fitness' | 'games' | 'settings';
-export const navigation = [
-  { id: 'home', title: '首頁總覽', icon: LayoutDashboard }, { id: 'plans', title: '今日規劃', icon: CalendarCheck2 },
-  { id: 'expenses', title: '今日開銷', icon: Wallet }, { id: 'diary', title: '日記', icon: NotebookPen },
-  { id: 'fitness', title: '健身打卡', icon: Dumbbell }, { id: 'games', title: '遊戲娛樂', icon: Gamepad2 }, { id: 'settings', title: '數據與設置', icon: ChartNoAxesCombined }
-] as const;
+import {navigation, toolCatalog, fixedHome, fixedSettings, isRecordTool, type Page} from '../tools/catalog';
+import {useTools} from '../tools/workspace';
+import {CalendarPage,ExtraRecordsPage} from '../tools/ExtraTools';
+import {FocusPage} from '../tools/FocusPage';
+import {NotesPage} from '../tools/NotesPage';
+export type {Page} from '../tools/catalog';
+export {navigation} from '../tools/catalog';
 const fontOptions = [
   { id: 'huninn', label: '粉圓體' },
   { id: 'wenkai', label: '霞鶩文楷' },
@@ -45,9 +46,12 @@ function initialBackground(): BackgroundPreference {
 }
 export function App() {
   const { state, sync } = useData(), drafts = useDrafts(), today = useToday();
-  const [page, setPage] = useState<Page>(() => navigation.find(n => `#${n.id}` === location.hash)?.id || 'home');
+  const {layout}=useTools();
+  const enabled=layout.filter(t=>t.enabled).map(t=>t.id);
+  const visibleNavigation=[fixedHome,...enabled.map(id=>toolCatalog.find(t=>t.id===id)!),fixedSettings];
+  const [page, setPage] = useState<Page>(() => visibleNavigation.find(n => `#${n.id}` === location.hash)?.id || 'home');
   const [dates, setDates] = useState<Record<string, string>>({});
-  const [settingsTab,setSettingsTab]=useState<'stats'|'settings'>('stats'),[message,setMessage]=useState('');
+  const [settingsTab,setSettingsTab]=useState<'stats'|'settings'|'tools'>('stats'),[message,setMessage]=useState('');
   const [form, setForm] = useState<{ entity: Entity; row?: Row; date: string; gameId?: string } | null>(null);
   const { weather, choice, openChooser } = useWeather();
   const [scene, setScene] = useState<BackgroundPreference>(initialBackground), [scrolled, setScrolled] = useState(false);
@@ -100,17 +104,21 @@ export function App() {
     if (date) setDates(v => ({ ...v, [next]: date }));
     setPage(next); if (push) history.pushState(null, '', `#${next}`);
   }
-  useEffect(() => { const pop = () => { const next = navigation.find(n => `#${n.id}` === location.hash)?.id || 'home'; void navigate(next, undefined, false); }; window.addEventListener('popstate', pop); return () => window.removeEventListener('popstate', pop); });
+  useEffect(() => { const pop = () => { const next = visibleNavigation.find(n => `#${n.id}` === location.hash)?.id || 'home'; void navigate(next, undefined, false); }; window.addEventListener('popstate', pop); return () => window.removeEventListener('popstate', pop); });
   async function setDate(date: string) { if (await drafts.leave()) setDates(v => ({ ...v, [page]: date })); }
   const openPlan = (row?: Row) => setForm({ entity: 'plans', row, date: page === 'home' ? today : dates.plans || today });
   const openExpense = (row?: Row) => setForm({ entity: 'expenses', row, date: page === 'home' ? today : dates.expenses || today });
   let content;
-  if (page === 'home') content = <Dashboard today={today} navigate={(next,date) => void navigate(next,date)} onPlan={openPlan} onExpense={() => openExpense()}/>;
+  if (page === 'home') content = <Dashboard today={today} navigate={(next,date) => void navigate(next,date)} onPlan={openPlan} onExpense={() => openExpense()} enabled={enabled} onManage={()=>{setSettingsTab('tools');void navigate('settings');}}/>;
   else if (page === 'plans') content = <PlansPage date={dates.plans || today} setDate={date => void setDate(date)} today={today} onForm={openPlan}/>;
   else if (page === 'expenses') content = <ExpensesPage date={dates.expenses || today} setDate={date => void setDate(date)} onForm={openExpense}/>;
   else if (page === 'diary') content = <DiaryPage date={dates.diary || today} setDate={date => void setDate(date)}/>;
   else if (page === 'fitness') content = <FitnessPage date={dates.fitness || today} setDate={date => void setDate(date)} onForm={row=>setForm({entity:'workouts',row,date:dates.fitness||today})}/>;
   else if (page === 'games') content = <GamesPage date={dates.games || today} setDate={date=>void setDate(date)} initialSessions={Boolean(dates.games)} onForm={(entity,row,gameId)=>setForm({entity,row,gameId,date:dates.games||today})}/>;
+  else if(page==='calendar') content=<CalendarPage today={today} onPlan={date=>void navigate('plans',date)}/>;
+  else if(page==='notes') content=<NotesPage/>;
+  else if(page==='focus') content=<FocusPage today={today}/>;
+  else if(isRecordTool(page)) content=<ExtraRecordsPage key={page} tool={page} today={today}/>;
   else content = <SettingsPage today={today} tab={settingsTab} onTabChange={setSettingsTab} onMessage={setMessage}/>;
   const spec = form ? form.entity==='games'?gameSpec(form.row):form.entity==='game_sessions'?sessionSpec(form.date,state.tables.games,form.row,form.gameId):(form.entity==='expenses'?expenseSpec:form.entity==='workouts'?workoutSpec:planSpec)(form.date,form.row) : null;
   return <div className="app-shell">
@@ -142,6 +150,6 @@ export function App() {
       <main className="main-content" key={`${state.generation}-${sync?.viewEpoch || 0}`}><SyncPanel/>{message&&<div className="status-banner" role="status">{message}<button className="text-button" aria-label="關閉通知" onClick={()=>setMessage('')}>關閉</button></div>}{content}{form && spec && <RecordForm key={`${form.entity}-${form.row?.id || 'new'}`} entity={form.entity} row={form.row} spec={spec} onClose={() => setForm(null)}/>}</main>
       <footer className="page-footer">日子慢慢過，生活好好記。<span>{sync ? '資料保存在此裝置，連線後同步至私人電腦' : '所有資料僅儲存於本機'}</span></footer>
     </div>
-    <FloatingToolbar items={navigation} active={page} onSelect={id => navigate(id as Page)}/>
+    <FloatingToolbar items={visibleNavigation} active={page} onSelect={id => navigate(id as Page)}/>
   </div>;
 }

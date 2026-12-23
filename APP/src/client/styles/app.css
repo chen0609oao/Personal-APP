@@ -472,3 +472,20 @@
 .voice-recorded-clip{min-width:0;display:grid;gap:.6rem;padding:.65rem;border:1px solid var(--glass-border);border-radius:var(--radius-control);background:var(--input-tint)}
 .voice-recorded-clip audio{width:100%;max-width:100%;min-width:0;display:block}
 .voice-recorded-clip a{justify-self:start}
+
+.voice-key-guide{border-top:1px solid var(--border);min-width:0;padding-top:.45rem}
+.voice-key-guide>summary{display:flex;align-items:center;gap:.45rem;cursor:pointer;color:var(--text-secondary);font-size:var(--type-label);padding:.65rem 0;list-style:none}
+.voice-key-guide>summary::-webkit-details-marker{display:none}
+.voice-key-guide>summary svg:last-child{margin-left:auto;transition:transform var(--motion-fast)}
+.voice-key-guide[open]>summary svg:last-child{transform:rotate(180deg)}
+.voice-key-guide-content{display:grid;gap:.75rem;padding:.4rem .1rem .7rem;min-width:0;color:var(--text-secondary);font-size:var(--type-label)}
+.voice-key-guide-content>p{font-size:var(--type-caption);margin:0}
+.voice-key-guide-content>strong{color:var(--text-primary);font-size:var(--type-label);margin-top:.35rem}
+.voice-key-steps{list-style:none;padding:0;margin:0;display:grid;gap:.65rem}
+.voice-key-steps li{display:grid;grid-template-columns:1.9rem minmax(0,1fr);align-items:start;gap:.65rem;position:relative}
+.voice-key-steps li>span{display:grid;place-items:center;width:1.9rem;height:1.9rem;border-radius:50%;border:1px solid var(--glass-highlight);background:var(--control-active);font-size:var(--type-caption);color:var(--text-primary)}
+.voice-key-steps li:not(:last-child):after{content:'';position:absolute;left:.92rem;top:1.9rem;bottom:-.65rem;width:1px;background:var(--glass-highlight)}
+.voice-key-steps li div{display:grid;gap:.2rem;min-width:0;overflow-wrap:anywhere;padding-top:.15rem}
+.voice-key-steps li b{font-weight:var(--weight-medium);color:var(--text-primary)}
+.voice-key-steps li small{color:var(--muted);font-size:var(--type-caption)}
+.voice-key-steps a,.voice-recorded-clip a{display:inline-flex;align-items:center;gap:.3rem;justify-self:start;text-decoration:underline;text-underline-offset:.16em}

@@ -2,11 +2,19 @@ import {useEffect,useRef,useState} from 'react';
 
 type Phase='idle'|'requesting'|'recording'|'stopping';
 type Clip={blob:Blob;seconds:number};
-type Capture={stream?:MediaStream;recorder?:MediaRecorder;chunks:Blob[];started:number;timer?:number;ticker?:number};
+type Capture={stream?:MediaStream;recorder?:MediaRecorder;chunks:Blob[];started:number;timer?:number;ticker?:number;previousMode?:string};
+const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function audioSession(){return (navigator as unknown as {audioSession?:{type:string}}).audioSession;}
+export function getVoiceAudioMode(){return audioSession()?.type;}
+/** Safari can keep its speech/receiver volume profile after mic capture. */
+export function setVoiceAudioMode(mode:string){
+  try{const session=audioSession();if(session)session.type=mode;}catch{/* Audio Session API is optional. */}
+}
 const maxSeconds=180;
 function release(c:Capture){
   window.clearTimeout(c.timer);window.clearInterval(c.ticker);
   c.stream?.getTracks().forEach(track=>track.stop());
+  if(c.previousMode!==undefined&&audioSession()?.type==='play-and-record')setVoiceAudioMode(c.previousMode);
 }
 function recordingError(error:unknown){
   const name=(error as {name?:string})?.name;
@@ -28,7 +36,7 @@ export function useVoiceRecorder(){
     if(capture.current!==c)return;
     capture.current=null;
     const length=Math.max(0,Math.round((Date.now()-c.started)/1000));
-    const blob=new Blob(c.chunks,{type:c.recorder?.mimeType||c.chunks[0]?.type||'audio/mp4'});
+    const blob=new Blob(c.chunks,{type:c.chunks.find(part=>part.type)?.type||c.recorder?.mimeType||'audio/mp4'});
     release(c);setPhase('idle');
     if(blob.size){setClip({blob,seconds:length});setError(message);}
     else setError(message||'這段錄音沒有收到音訊，請重新錄音或改用鍵盤聽寫。');
@@ -44,7 +52,8 @@ export function useVoiceRecorder(){
   async function start(){
     if(!supported||capture.current||clip)return;
     setError('');setSeconds(0);setPhase('requesting');
-    const c:Capture={chunks:[],started:0};capture.current=c;
+    const c:Capture={chunks:[],started:0,previousMode:audioSession()?.type};capture.current=c;
+    setVoiceAudioMode('play-and-record');
     c.timer=window.setTimeout(()=>{
       if(capture.current===c){abandon(c);setPhase('idle');setError('尚未取得麥克風。請確認權限或改按鍵盤聽寫。');}
     },25000);
@@ -52,12 +61,18 @@ export function useVoiceRecorder(){
       const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
       if(capture.current!==c){stream.getTracks().forEach(track=>track.stop());return;}
       c.stream=stream;window.clearTimeout(c.timer);
-      const mime=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(type=>MediaRecorder.isTypeSupported?.(type));
-      const recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);c.recorder=recorder;
+      const formats=appleMobile?['audio/mp4','audio/webm;codecs=opus','audio/webm']:['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+      const mime=formats.find(type=>MediaRecorder.isTypeSupported?.(type));
+      let recorder:MediaRecorder;
+      try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}catch{recorder=new MediaRecorder(stream);}
+      c.recorder=recorder;
       recorder.ondataavailable=event=>{if(capture.current===c&&event.data.size)c.chunks.push(event.data);};
       recorder.onstop=()=>finish(c);
       recorder.onerror=()=>{if(capture.current===c){if(recorder.state!=='inactive')stop();else finish(c,'錄音中斷，請確認收到的內容。');}};
-      c.started=Date.now();recorder.start(1000);setPhase('recording');
+      c.started=Date.now();
+      // On iOS, request one complete finalized file instead of fragmented MP4 chunks.
+      if(appleMobile)recorder.start();else recorder.start(1000);
+      setPhase('recording');
       c.ticker=window.setInterval(()=>{if(capture.current===c)setSeconds(Math.min(maxSeconds,Math.floor((Date.now()-c.started)/1000)));},250);
       c.timer=window.setTimeout(()=>{if(capture.current===c)stop();},maxSeconds*1000);
     }catch(err){
@@ -75,13 +90,18 @@ export function useVoiceRecorder(){
 /** Convert the browser-specific recording format into 16 kHz mono PCM WAV.
  * The bounded capture size keeps the inline request reasonably small. */
 export async function recordingAsWav(blob:Blob):Promise<Blob>{
+  const OfflineCtx=window.OfflineAudioContext||(window as unknown as {webkitOfflineAudioContext?:typeof OfflineAudioContext}).webkitOfflineAudioContext;
   const Ctx=window.AudioContext||(window as unknown as {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
-  if(!Ctx)throw new Error('這個裝置無法轉換錄音格式，請改用鍵盤聽寫。');
-  const ctx=new Ctx();
+  let ctx:AudioContext|undefined;
   let buffer:AudioBuffer;
-  try{buffer=await ctx.decodeAudioData(await blob.arrayBuffer());}
-  catch{throw Error('無法讀取這段錄音，請重新錄製。');}
-  finally{try{await ctx.close();}catch{/* already closed */}}
+  try{
+    const bytes=await blob.arrayBuffer();
+    // Offline decoding avoids starting an output audio session on iPhone.
+    if(OfflineCtx){try{const offline=new OfflineCtx(1,1,44100);buffer=await offline.decodeAudioData(bytes.slice(0));}
+      catch{if(!Ctx)throw Error('無法解碼音訊');ctx=new Ctx();buffer=await ctx.decodeAudioData(bytes);}}
+    else{if(!Ctx)throw Error('無法解碼音訊');ctx=new Ctx();buffer=await ctx.decodeAudioData(bytes);}
+  }catch{throw Error('無法讀取這段錄音，請重新錄製。');}
+  finally{if(ctx)try{await ctx.close();}catch{/* already closed */}}
   const rate=16000,length=Math.min(maxSeconds*rate,Math.round(buffer.duration*rate));
   if(!length)throw Error('錄音沒有可辨識的音訊，請重錄。');
   const bytes=new ArrayBuffer(44+length*2),view=new DataView(bytes);
@@ -97,6 +117,11 @@ export async function recordingAsWav(blob:Blob):Promise<Blob>{
     view.setInt16(44+i*2,value<0?value*32768:value*32767,true);
   }
   return new Blob([bytes],{type:'audio/wav'});
+}
+export async function checkRecording(wav:Blob){
+  const bytes=await wav.arrayBuffer(),view=new DataView(bytes);let peak=0;
+  for(let i=44;i+1<view.byteLength;i+=2)peak=Math.max(peak,Math.abs(view.getInt16(i,true))/32768);
+  return peak<.003;
 }
 export async function base64Audio(blob:Blob):Promise<string>{
   return new Promise((resolve,reject)=>{

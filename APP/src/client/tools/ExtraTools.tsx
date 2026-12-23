@@ -7,6 +7,7 @@ import { useData } from '../data/context';
 import { categories, localDate, money, num, parseDecimal, schemas, shiftDate, str, type Row } from '../../shared/domain';
 import { toolCatalog, type RecordTool } from './catalog';
 import { type ToolRecord, type Value, fieldText, fieldNumber, fieldChecks, useTools } from './workspace';
+import {ImportantDayReadout,importantDayDisplay} from './ImportantDays';
 
 type Field={key:string;label:string;type?:'text'|'date'|'time'|'number'|'textarea'|'select'|'checkbox'|'photo';required?:boolean;min?:number;max?:number;step?:number;options?:string[];initial?:Value;placeholder?:string};
 type Config={title:string;subtitle:string;singular:string;fields:Field[]};
@@ -22,7 +23,7 @@ export const recordsConfig:Record<Exclude<RecordTool,'focus'>,Config>={
   reading:{title:'閱讀紀錄',subtitle:'把讀過的書與想讀的書整理在一起。',singular:'書籍',fields:[title('書名'),{key:'author',label:'作者'},number('total','總頁數',false,1),number('current','已讀頁數',true),choice('status','閱讀狀態',['想讀','閱讀中','已讀完']),note('心得或摘記')]},
   sleep:{title:'睡眠紀錄',subtitle:'記下休息的時間與自己的感受。',singular:'睡眠紀錄',fields:[date('入睡日期'),{key:'bedtime',label:'入睡時間',type:'time',required:true,initial:'23:00'},{key:'wake',label:'起床時間',type:'time',required:true,initial:'07:00'},choice('quality','睡眠感受',['普通','良好','很好','不佳']),note()]},
   shopping:{title:'購物清單',subtitle:'把需要買的東西記下來。',singular:'物品',fields:[title('物品名稱'),number('quantity','數量',true,1),choice('category','分類',['日用品','食品','文具','衣物','電子用品','其他']),date('預計購買日期','date',false),{key:'time',label:'預計購買時間（選填）',type:'time'},note()]},
-  countdown:{title:'重要日子',subtitle:'記得值得期待與紀念的那一天。',singular:'重要日子',fields:[title('名稱'),date(),{key:'annual',label:'每年重複（生日、紀念日）',type:'checkbox'},note()]},
+  countdown:{title:'重要日子',subtitle:'倒數值得期待的日子，也記得已經走過的時間。',singular:'重要日子',fields:[title('名稱'),date('重要日期'),choice('displayMode','天數顯示方式',['自動','倒數計時','已經過多久']),{key:'annual',label:'每年重複（生日、紀念日）',type:'checkbox'},{key:'showOnHome',label:'顯示在首頁',type:'checkbox'},note()]},
   album:{title:'生活相簿',subtitle:'把想留下的記憶收進相簿。',singular:'照片',fields:[title('照片名稱'),date(),{key:'image',label:'選擇照片',type:'photo',required:true},note('照片故事')]},
   travel:{title:'旅行紀錄',subtitle:'收藏走過的地方與沿途的故事。',singular:'旅行',fields:[title('旅行名稱'),{key:'location',label:'旅遊地點',required:true},date('出發日期'),date('結束日期','end',false),choice('status','旅行狀態',['計劃中','旅行中','已完成']),note('行程或旅遊心得')]},
   savings:{title:'存錢計畫',subtitle:'一步一步，接近想達成的儲蓄目標。',singular:'存錢計畫',fields:[title('計畫名稱'),number('target','目標金額（NT$）',true,.01,.01),number('current','目前累積金額（NT$）',true,0,.01),date('目標期限','date',false),note()]}
@@ -76,8 +77,6 @@ function RecordEditor({tool,editing,today,onClose}:{tool:Editable;editing?:ToolR
   })}</div><div className="modal-actions"><button type="button" disabled={busy||photoBusy} onClick={onClose}>取消</button><button type="submit" className="primary" disabled={busy||photoBusy}>{busy?'儲存中…':'儲存'}</button></div></form></Modal>;
 }
 
-function dayDistance(from:string,to:string){return Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000);}
-function countdown(row:ToolRecord,today:string){const date=fieldText(row,'date');if(!date)return {date:'',days:0};let next=date;if(row.fields.annual){next=today.slice(0,4)+date.slice(4);if(next.endsWith('02-29')&&Number(next.slice(0,4))%4!==0)next=next.slice(0,4)+'-02-28';if(next<today)next=String(Number(today.slice(0,4))+1)+date.slice(4);if(next.endsWith('02-29')&&Number(next.slice(0,4))%4!==0)next=next.slice(0,4)+'-02-28';}return {date:next,days:dayDistance(today,next)};}
 function sleepMinutes(row:ToolRecord){const time=(s:string)=>{const [h,m]=s.split(':').map(Number);return h*60+m;};const start=time(fieldText(row,'bedtime')),end=time(fieldText(row,'wake'));return (end-start+1440)%1440;}
 const fmtMoney=(x:number)=>'NT$'+x.toLocaleString('zh-TW',{maximumFractionDigits:2});
 function streak(row:ToolRecord,today:string){const dates=new Set(fieldChecks(row,'checks'));let cursor=dates.has(today)?today:shiftDate(today,-1),n=0;while(dates.has(cursor)&&n<10000){n++;cursor=shiftDate(cursor,-1);}return n;}
@@ -91,7 +90,7 @@ function RowDetails({tool,row,today}:{tool:Editable;row:ToolRecord;today:string}
     case 'reading':return <><p className="subtle">{[fieldText(row,'author'),fieldText(row,'status')].filter(Boolean).join(' · ')}</p>{fieldNumber(row,'total')>0?<Progress current={current} target={fieldNumber(row,'total')} label={current+' / '+fieldNumber(row,'total')+' 頁'}/>:<p>{current} 頁已讀</p>}</>;
     case 'sleep':{const minutes=sleepMinutes(row);return <><p className="subtle">{fieldText(row,'date')} · {fieldText(row,'bedtime')} — {fieldText(row,'wake')} · {fieldText(row,'quality')}</p><strong className="tool-large-number">{Math.floor(minutes/60)} 小時 {minutes%60} 分鐘</strong></>;}
     case 'shopping':return <p className="subtle">{fieldText(row,'category')} · {fieldNumber(row,'quantity')} 件 · {row.fields.done?'已購買':'待購買'}</p>;
-    case 'countdown':{const value=countdown(row,today);return <><p className="subtle">{value.date}{row.fields.annual?' · 每年重複':''}</p><div className="tool-large-number">{value.days===0?'就是今天':value.days>0?'還有 '+value.days+' 天':'已過 '+Math.abs(value.days)+' 天'}</div></>;}
+    case 'countdown':return <ImportantDayReadout row={row} today={today}/>;
     case 'album':return <p className="subtle">{fieldText(row,'date')}</p>;
     case 'travel':return <p className="subtle">{[fieldText(row,'location'),fieldText(row,'date')+(fieldText(row,'end')?' — '+fieldText(row,'end'):''),fieldText(row,'status')].filter(Boolean).join(' · ')}</p>;
     case 'savings':return <><p className="subtle">{fieldText(row,'date')?'期限 '+fieldText(row,'date'):''}</p><Progress current={current} target={target} label={fmtMoney(current)+' / '+fmtMoney(target)}/></>;
@@ -99,14 +98,21 @@ function RowDetails({tool,row,today}:{tool:Editable;row:ToolRecord;today:string}
 }
 export function ExtraRecordsPage({tool,today}:{tool:Editable;today:string}){
   const tools=useTools(),ask=useAsk(),config=recordsConfig[tool];
-  const [editor,setEditor]=useState<ToolRecord|'new'|null>(null),[query,setQuery]=useState(''),[error,setError]=useState(''),[filter,setFilter]=useState('全部'),[habitDate,setHabitDate]=useState(today);
+  const [editor,setEditor]=useState<ToolRecord|'new'|null>(null),[query,setQuery]=useState(''),[error,setError]=useState(''),[filter,setFilter]=useState('全部'),[habitDate,setHabitDate]=useState(today),[pendingPins,setPendingPins]=useState<string[]>([]);
+  const pinLocks=useRef(new Set<string>());
   let rows=tools.records.filter(row=>row.tool===tool);
   const total=rows.length;
   if(tool==='shopping'&&filter!=='全部')rows=rows.filter(row=>Boolean(row.fields.done)===(filter==='已購買'));
   if(tool==='reading'&&filter!=='全部')rows=rows.filter(row=>row.fields.status===filter);
   if(query.trim())rows=rows.filter(r=>Object.entries(r.fields).filter(([key,v])=>key!=='image'&&typeof v==='string').some(([,v])=>String(v).toLowerCase().includes(query.toLowerCase().trim())));
-  if(tool==='countdown')rows.sort((a,b)=>Math.abs(countdown(a,today).days)-Math.abs(countdown(b,today).days));
+  if(tool==='countdown')rows.sort((a,b)=>Math.abs(importantDayDisplay(a,today)?.distance??Infinity)-Math.abs(importantDayDisplay(b,today)?.distance??Infinity));
   else if(tool==='sleep'||tool==='travel')rows.sort((a,b)=>fieldText(b,'date').localeCompare(fieldText(a,'date')));
+  async function toggleHomePin(row:ToolRecord){
+    if(pinLocks.current.has(row.id))return;pinLocks.current.add(row.id);setPendingPins(prev=>[...prev,row.id]);setError('');
+    try{await tools.save('countdown',{...row.fields,showOnHome:!row.fields.showOnHome},row);}
+    catch(e){setError('首頁顯示設定未儲存：'+(e as Error).message);}
+    finally{pinLocks.current.delete(row.id);setPendingPins(prev=>prev.filter(id=>id!==row.id));}
+  }
   async function remove(row:ToolRecord){if(!await ask({title:'刪除這筆'+config.singular+'？',message:'這筆紀錄將被移除。',confirm:'刪除',danger:true}))return;try{await tools.remove(row.id);}catch(e){setError((e as Error).message);}}
   async function toggle(row:ToolRecord){try{if(tool==='shopping')await tools.save(tool,{...row.fields,done:!row.fields.done},row);if(tool==='habits'){if(habitDate<fieldText(row,'date')||habitDate>today)return;const checks=fieldChecks(row,'checks');await tools.save(tool,{...row.fields,checks:checks.includes(habitDate)?checks.filter(d=>d!==habitDate):[...checks,habitDate]},row);}}catch(e){setError((e as Error).message);}}
   return <><PageHeading title={config.title} subtitle={config.subtitle}><button className="primary" disabled={!tools.ready} onClick={()=>setEditor('new')}><Plus/>新增{config.singular}</button></PageHeading><ErrorNotice error={error||tools.error}/>{tool==='habits'&&<div className="extra-date-center"><DateNav value={habitDate} onChange={setHabitDate}/></div>}{tool==='sleep'&&total>0&&<GlassCard className="tool-summary"><span className="stat-label">平均紀錄時長</span><div className="tool-large-number">{(tools.records.filter(r=>r.tool==='sleep').reduce((sum,r)=>sum+sleepMinutes(r),0)/total/60).toFixed(1)} 小時</div><span className="subtle">依目前所有睡眠紀錄計算</span></GlassCard>}
@@ -115,7 +121,7 @@ export function ExtraRecordsPage({tool,today}:{tool:Editable;today:string}){
       {!rows.length?<Empty title={tools.ready?query?'找不到符合的紀錄':'尚無'+config.singular:'讀取工具資料中'} text={tools.ready?'從新增第一筆開始。':'請稍候。'} action={tools.ready&&!query?'新增'+config.singular:undefined} onAction={()=>setEditor('new')}/>:<div className={tool==='album'?'tool-photo-grid':'tool-record-list'}>{rows.map(row=><article key={row.id} className={'tool-record'+(tool==='shopping'&&row.fields.done?' tool-record-done':'')}>
         {tool==='album'&&typeof row.fields.image==='string'&&/^data:image\/(jpeg|png|webp);base64,/.test(row.fields.image)&&<img className="tool-album-image" src={row.fields.image} alt={fieldText(row,'title')} loading="lazy"/>}
         <div className="tool-record-header"><h3>{fieldText(row,'title')||fieldText(row,'date')+' 睡眠'}</h3><div className="tool-record-actions">{(tool==='habits'||tool==='shopping')&&<button type="button" className={tool==='habits'&&fieldChecks(row,'checks').includes(habitDate)||tool==='shopping'&&row.fields.done?'primary':'text-button'} disabled={tool==='habits'&&(habitDate>today||habitDate<fieldText(row,'date'))} onClick={()=>void toggle(row)}>{tool==='habits'?(fieldChecks(row,'checks').includes(habitDate)?'已打卡':'打卡'):(row.fields.done?'已購買':'購買完成')}{(row.fields.done||fieldChecks(row,'checks').includes(habitDate))?<Check/>:null}</button>}<button className="icon-button" aria-label={'編輯 '+(fieldText(row,'title')||config.singular)} onClick={()=>setEditor(row)}><Pencil/></button><button className="icon-button" aria-label={'刪除 '+(fieldText(row,'title')||config.singular)} onClick={()=>void remove(row)}><Trash2/></button></div></div>
-        <RowDetails tool={tool} row={row} today={today}/>{fieldText(row,'note')&&<p className="tool-record-note">{fieldText(row,'note')}</p>}
+        <RowDetails tool={tool} row={row} today={today}/>{fieldText(row,'note')&&<p className="tool-record-note">{fieldText(row,'note')}</p>}{tool==='countdown'&&<div className="important-day-pin-row"><button type="button" role="switch" aria-checked={Boolean(row.fields.showOnHome)} aria-label={'首頁顯示 '+fieldText(row,'title')} disabled={pendingPins.includes(row.id)} className="important-day-pin-switch" onClick={()=>void toggleHomePin(row)}><span>顯示在首頁</span><span className="important-day-switch-track" aria-hidden="true"><i/></span></button></div>}
       </article>)}</div>}
     </GlassCard>{editor&&<RecordEditor tool={tool} today={tool==='habits'?habitDate:today} editing={editor==='new'?undefined:editor} onClose={()=>setEditor(null)}/>}</>;
 }

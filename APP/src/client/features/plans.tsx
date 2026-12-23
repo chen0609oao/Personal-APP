@@ -22,8 +22,8 @@ const planSections = [
   { id:'shopping', label:'購物清單', icon:ShoppingCart },
   { id:'events', label:'行程與約會', icon:CalendarDays },
 ] as const;
-type PlanSection = typeof planSections[number]['id'];
-type PlanVisibility = Record<PlanSection,boolean>;
+export type PlanSection = typeof planSections[number]['id'];
+export type PlanVisibility = Record<PlanSection,boolean>;
 const viewPreferenceKey='personal-life-planning-sections';
 function initialPlanVisibility():PlanVisibility{
   const defaults={plans:true,shopping:true,events:true};
@@ -33,14 +33,26 @@ function initialPlanVisibility():PlanVisibility{
     return {plans:saved.plans!==false,shopping:saved.shopping!==false,events:saved.events!==false};
   }catch{return defaults;}
 }
-export function PlansPage({ date, setDate, onForm, today }: { date: string; setDate: (date: string) => void; onForm: (row?: Row) => void; today: string }) {
-  const { state, save } = useData(), tools=useTools(), [overdue, setOverdue] = useState(false), [error, setError] = useState('');
+export function usePlanVisibility(){
   const [visibility,setVisibility]=useState<PlanVisibility>(initialPlanVisibility);
-  useEffect(()=>{try{localStorage.setItem(viewPreferenceKey,JSON.stringify(visibility));}catch{/* Private browsing can restrict storage. */}},[visibility]);
-  const rows = state.tables.plans.filter(r => r.date === date);
-  const base=stats(state.tables,date,date);
+  useEffect(()=>{
+    try{localStorage.setItem(viewPreferenceKey,JSON.stringify(visibility));}catch{/* Private browsing can restrict storage. */}
+  },[visibility]);
+  useEffect(()=>{
+    const onStorage=(event:StorageEvent)=>{if(event.key===viewPreferenceKey)setVisibility(initialPlanVisibility());};
+    window.addEventListener('storage',onStorage);
+    return ()=>window.removeEventListener('storage',onStorage);
+  },[]);
+  return {visibility,toggleVisibility:(id:PlanSection)=>setVisibility(value=>({...value,[id]:!value[id]}))};
+}
+export function visiblePlanningProgress(base:ReturnType<typeof stats>,records:ToolRecord[],start:string,end:string,visibility:PlanVisibility){
   const visibleBase=visibility.plans?base:{...base,plans:0,completed:0,completion:null};
-  const summary=visibility.shopping?addShoppingProgress(visibleBase,tools.records,date,date):visibleBase;
+  return visibility.shopping?addShoppingProgress(visibleBase,records,start,end):visibleBase;
+}
+export function PlansPage({ date, setDate, onForm, today, visibility, toggleVisibility }: { date: string; setDate: (date: string) => void; onForm: (row?: Row) => void; today: string; visibility:PlanVisibility; toggleVisibility:(id:PlanSection)=>void }) {
+  const { state, save } = useData(), tools=useTools(), [overdue, setOverdue] = useState(false), [error, setError] = useState('');
+  const rows = state.tables.plans.filter(r => r.date === date);
+  const summary=visiblePlanningProgress(stats(state.tables,date,date),tools.records,date,date,visibility);
   const past = visibility.plans?state.tables.plans.filter(r => str(r, 'date') < today && !r.completed):[];
   const pastShopping=visibility.shopping?tools.records.filter(r=>r.tool==='shopping'&&fieldText(r,'date')&&fieldText(r,'date')<today&&!r.fields.done):[];
   const showProgress=visibility.plans||visibility.shopping,showSections=showProgress||visibility.events;
@@ -54,7 +66,7 @@ export function PlansPage({ date, setDate, onForm, today }: { date: string; setD
       <div className="planning-visibility">
         <div className="planning-visibility-label">顯示內容</div>
         <div className="planning-visibility-options" role="group" aria-label="今日規劃顯示內容">
-          {planSections.map(({id,label,icon:Icon})=><button type="button" key={id} aria-pressed={visibility[id]} aria-controls={'planning-section-'+id} className="planning-visibility-option" onClick={()=>setVisibility(v=>({...v,[id]:!v[id]}))}>
+          {planSections.map(({id,label,icon:Icon})=><button type="button" key={id} aria-pressed={visibility[id]} aria-controls={'planning-section-'+id} className="planning-visibility-option" onClick={()=>toggleVisibility(id)}>
             <Icon aria-hidden="true" size={19}/><span>{label}</span><span className="planning-visibility-check" aria-hidden="true">{visibility[id]&&<Check size={13}/>}</span>
           </button>)}
         </div>

@@ -5,7 +5,7 @@ import { useData } from '../data/context';
 import { useWeather } from '../features/DateWeatherCard';
 import { WeatherBackdrop, skyCondition, skyLabels } from '../design/WeatherBackdrop';
 import { useDrafts, useToday } from '../components/common';
-import { PlansPage } from '../features/plans';
+import { PlansPage, usePlanVisibility } from '../features/plans';
 import { Dashboard } from '../features/dashboard';
 import { RecordForm, planSpec, expenseSpec, workoutSpec, gameSpec, sessionSpec } from '../components/RecordForm';
 import type { Row, Entity } from '../../shared/domain';
@@ -47,6 +47,7 @@ function initialBackground(): BackgroundPreference {
 export function App() {
   const { state, sync } = useData(), drafts = useDrafts(), today = useToday();
   const {layout}=useTools();
+  const {visibility:planVisibility,toggleVisibility:togglePlanVisibility}=usePlanVisibility();
   const enabled=layout.filter(t=>t.enabled).map(t=>t.id);
   const visibleNavigation=[fixedHome,...enabled.map(id=>toolCatalog.find(t=>t.id===id)!),fixedSettings];
   const resolvePage=()=>visibleNavigation.find(n=>`#${n.id}`===(['#calendar','#shopping'].includes(location.hash)?'#plans':location.hash))?.id||'home';
@@ -111,8 +112,8 @@ export function App() {
   const openPlan = (row?: Row, date?:string) => setForm({ entity: 'plans', row, date: date || (page === 'home' ? today : dates.plans || today) });
   const openExpense = (row?: Row) => setForm({ entity: 'expenses', row, date: page === 'home' ? today : dates.expenses || today });
   let content;
-  if (page === 'home') content = <Dashboard today={today} navigate={(next,date) => void navigate(next,date)} onPlan={openPlan} onExpense={() => openExpense()} enabled={enabled} onManage={()=>{setSettingsTab('tools');void navigate('settings');}}/>;
-  else if (page === 'plans') content = <PlansPage date={dates.plans || today} setDate={date => void setDate(date)} today={today} onForm={openPlan}/>;
+  if (page === 'home') content = <Dashboard today={today} navigate={(next,date) => void navigate(next,date)} onPlan={openPlan} onExpense={() => openExpense()} enabled={enabled} planVisibility={planVisibility} onManage={()=>{setSettingsTab('tools');void navigate('settings');}}/>;
+  else if (page === 'plans') content = <PlansPage visibility={planVisibility} toggleVisibility={togglePlanVisibility} date={dates.plans || today} setDate={date => void setDate(date)} today={today} onForm={openPlan}/>;
   else if (page === 'expenses') content = <ExpensesPage date={dates.expenses || today} setDate={date => void setDate(date)} onForm={openExpense}/>;
   else if (page === 'diary') content = <DiaryPage date={dates.diary || today} setDate={date => void setDate(date)}/>;
   else if (page === 'fitness') content = <FitnessPage date={dates.fitness || today} setDate={date => void setDate(date)} onForm={row=>setForm({entity:'workouts',row,date:dates.fitness||today})}/>;

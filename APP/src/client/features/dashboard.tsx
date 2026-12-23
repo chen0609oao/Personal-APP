@@ -4,8 +4,8 @@ import { Play, Pause, RotateCcw, Plus, ArrowUpRight, CalendarCheck2, Wallet, Not
 import { useData } from '../data/context';
 import { Empty, ErrorNotice, SaveControls, PageHeading, Modal, useAsk, useDrafts } from '../components/common';
 import { useAutoRecord } from '../components/useAutoRecord';
-import { PlanSections } from './plans';
-import {PlanningCalendar,CalendarEvents,ShoppingAgenda,addShoppingProgress} from '../tools/ExtraTools';
+import { PlanSections, visiblePlanningProgress, type PlanVisibility } from './plans';
+import {PlanningCalendar,CalendarEvents,ShoppingAgenda} from '../tools/ExtraTools';
 import { DateWeatherCard } from './DateWeatherCard';
 import { stats, str, money, duration, type Row } from '../../shared/domain';
 import type { Page } from '../app/App';
@@ -85,8 +85,10 @@ function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose,memoAppearance}:
   </Modal>;
 }
 
-export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{today:string;navigate:(page:Page,date?:string)=>void;onPlan:(row?:Row,date?:string)=>void;onExpense:()=>void;enabled:ToolId[];onManage:()=>void}){
- const {state}=useData(),tools=useTools(),draftGuard=useDrafts(),[drafts,setDrafts]=useState<string[]>([]),[calendarDate,setCalendarDate]=useState(today),daily=addShoppingProgress(stats(state.tables,today,today),tools.records,today,today);
+export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage,planVisibility}:{today:string;navigate:(page:Page,date?:string)=>void;onPlan:(row?:Row,date?:string)=>void;onExpense:()=>void;enabled:ToolId[];onManage:()=>void;planVisibility:PlanVisibility}){
+ const {state}=useData(),tools=useTools(),draftGuard=useDrafts(),[drafts,setDrafts]=useState<string[]>([]),[calendarDate,setCalendarDate]=useState(today),daily=visiblePlanningProgress(stats(state.tables,today,today),tools.records,today,today,planVisibility);
+ const showPlanProgress=planVisibility.plans||planVisibility.shopping,showPlanAgenda=showPlanProgress||planVisibility.events;
+ const planDescription=['行事曆',...(planVisibility.plans?['待辦']:[]),...(planVisibility.shopping?['購物清單']:[]),...(planVisibility.events?['行程與約會']:[])].join('、');
  const memoAppearance=useFloatingMemoOpacity();
  const [memoOpen,setMemoOpen]=useState(false);
  const memoTransition=useRef(false);
@@ -106,8 +108,8 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
    try{if(await draftGuard.leave()){setDrafts([]);setMemoOpen(false);}}
    finally{memoTransition.current=false;}
  }
- const rows=state.tables.plans.filter(r=>r.date===calendarDate),selectedDaily=addShoppingProgress(stats(state.tables,calendarDate,calendarDate),tools.records,calendarDate,calendarDate);
- const values:Partial<Record<ToolId,string>>={plans:daily.completed+' / '+daily.plans+' 項',expenses:money(daily.expense),diary:daily.diaryWritten?'已寫日記':'尚未寫日記',fitness:daily.workoutDays?'已完成打卡':'尚未打卡',games:duration(daily.gameMinutes),notes:state.tables.memos.length+' 則'};
+ const rows=state.tables.plans.filter(r=>r.date===calendarDate),selectedDaily=visiblePlanningProgress(stats(state.tables,calendarDate,calendarDate),tools.records,calendarDate,calendarDate,planVisibility);
+ const values:Partial<Record<ToolId,string>>={plans:showPlanProgress?daily.completed+' / '+daily.plans+' 項':'月曆',expenses:money(daily.expense),diary:daily.diaryWritten?'已寫日記':'尚未寫日記',fitness:daily.workoutDays?'已完成打卡':'尚未打卡',games:duration(daily.gameMinutes),notes:state.tables.memos.length+' 則'};
  const widgets=useHomeWidgets(),[editing,setEditing]=useState(false),[adding,setAdding]=useState(false),[widgetBusy,setWidgetBusy]=useState(false),[widgetError,setWidgetError]=useState('');
  const [widgetDrag,setWidgetDrag]=useState<WidgetDrag|null>(null);
  const allDays=enabled.includes('countdown')?tools.records.filter(row=>row.tool==='countdown').sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id)):[];
@@ -123,23 +125,24 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
  const dayItems:HomeWidget[]=pinnedDays.map(row=>({id:dayId(row),title:fieldText(row,'title'),size:widgets.size(dayId(row)),content:<ImportantDayHomeCard row={row} today={today} onOpen={()=>navigate('countdown')}/>,onRemove:()=>void pinDay(row,false),onResize:size=>widgets.resize(dayId(row),size)}));
  const toolItems:HomeWidget[]=enabled.filter(id=>!widgets.hidden(toolId(id))).map(id=>{
    const t=toolCatalog.find(t=>t.id===id)!,Icon=t.icon;
-   return {id:toolId(id),title:t.title,size:widgets.size(toolId(id)),content:id==='focus'?<FocusHomeWidget wide={widgets.size(toolId(id))==='wide'} onOpen={()=>navigate('focus')}/>:<GlassCard as="button" className="summary-card" onClick={()=>navigate(id,id==='plans'?calendarDate:undefined)}><div className="summary-top"><span className="summary-icon"><Icon/></span><ArrowUpRight/></div><div className="stat-label">{t.title}</div><div className="stat-value">{values[id]??(tools.records.filter(r=>r.tool===id).length+' 筆')}</div><p>{t.description}</p></GlassCard>,onRemove:()=>widgets.hide(toolId(id)),onResize:size=>widgets.resize(toolId(id),size)};
+   return {id:toolId(id),title:t.title,size:widgets.size(toolId(id)),content:id==='focus'?<FocusHomeWidget wide={widgets.size(toolId(id))==='wide'} onOpen={()=>navigate('focus')}/>:<GlassCard as="button" className="summary-card" onClick={()=>navigate(id,id==='plans'?calendarDate:undefined)}><div className="summary-top"><span className="summary-icon"><Icon/></span><ArrowUpRight/></div><div className="stat-label">{t.title}</div><div className="stat-value">{values[id]??(tools.records.filter(r=>r.tool===id).length+' 筆')}</div><p>{id==='plans'?planDescription:t.description}</p></GlassCard>,onRemove:()=>widgets.hide(toolId(id)),onResize:size=>widgets.resize(toolId(id),size)};
  });
  const allWidgets=[...dayItems,...toolItems],topWidgets=widgets.ordered('top',allWidgets),bottomWidgets=widgets.ordered('bottom',allWidgets);
  const moveWidget=(from:string,group:WidgetGroup,to?:string)=>widgets.move(group,(group==='top'?topWidgets:bottomWidgets).map(item=>item.id),from,to);
  const addOptions:AddWidgetOption[]=[
    ...allDays.filter(row=>row.fields.showOnHome!==true).map(row=>({id:dayId(row),title:fieldText(row,'title'),description:fieldText(row,'date'),icon:<Hourglass/>,onAdd:(size:WidgetSize)=>pinDay(row,true,size)})),
-   ...tools.layout.filter(item=>!item.enabled||widgets.hidden(toolId(item.id))).map(item=>{const id=item.id,t=toolCatalog.find(t=>t.id===id)!,Icon=t.icon;return {id:toolId(id),title:t.title,description:item.enabled?t.description:'加入後將同時啟用此工具 · '+t.description,icon:<Icon/>,onAdd:(size:WidgetSize)=>{if(!item.enabled)tools.changeLayout(tools.layout.map(option=>option.id===id?{...option,enabled:true}:option));widgets.show(toolId(id),size);setAdding(false);}};})
+   ...tools.layout.filter(item=>!item.enabled||widgets.hidden(toolId(item.id))).map(item=>{const id=item.id,t=toolCatalog.find(t=>t.id===id)!,Icon=t.icon;return {id:toolId(id),title:t.title,description:item.enabled?(id==='plans'?planDescription:t.description):'加入後將同時啟用此工具 · '+(id==='plans'?planDescription:t.description),icon:<Icon/>,onAdd:(size:WidgetSize)=>{if(!item.enabled)tools.changeLayout(tools.layout.map(option=>option.id===id?{...option,enabled:true}:option));widgets.show(toolId(id),size);setAdding(false);}};})
  ];
  const beginEdit=()=>{setEditing(true);setWidgetError('');};
- return <><div className={'home-date-weather-group'+(topWidgets.length||editing?' has-important-days':'')}><DateWeatherCard today={today}/>{editing&&<h2 className="home-widget-zone-title">上方小工具</h2>}<HomeWidgetGrid items={topWidgets} label="首頁上方小工具" group="top" editing={editing} onEdit={beginEdit} onMove={moveWidget} drag={widgetDrag} onDragChange={setWidgetDrag} busy={widgetBusy}/></div><PageHeading title="首頁總覽" subtitle="今天，也照自己的步調。">{enabled.includes('expenses')&&<button onClick={onExpense}><Wallet/>記一筆開銷</button>}{enabled.includes('plans')&&<button className="primary" onClick={()=>onPlan(undefined,calendarDate)}><Plus/>新增計劃</button>}<button className="home-edit-trigger" type="button" onClick={()=>editing?setEditing(false):beginEdit()}><Pencil/>{editing?'完成編輯':'編輯首頁'}</button></PageHeading>
+ return <><div className={'home-date-weather-group'+(topWidgets.length||editing?' has-important-days':'')}><DateWeatherCard today={today}/>{editing&&<h2 className="home-widget-zone-title">上方小工具</h2>}<HomeWidgetGrid items={topWidgets} label="首頁上方小工具" group="top" editing={editing} onEdit={beginEdit} onMove={moveWidget} drag={widgetDrag} onDragChange={setWidgetDrag} busy={widgetBusy}/></div><PageHeading title="首頁總覽" subtitle="今天，也照自己的步調。">{enabled.includes('expenses')&&<button onClick={onExpense}><Wallet/>記一筆開銷</button>}{enabled.includes('plans')&&planVisibility.plans&&<button className="primary" onClick={()=>onPlan(undefined,calendarDate)}><Plus/>新增計劃</button>}<button className="home-edit-trigger" type="button" onClick={()=>editing?setEditing(false):beginEdit()}><Pencil/>{editing?'完成編輯':'編輯首頁'}</button></PageHeading>
  <ErrorNotice error={widgets.error||widgetError}/>
  <GlassCard className="welcome-banner home-welcome-compact"><div><span className="welcome-kicker">A LITTLE SPACE FOR YOUR EVERYDAY</span><h2>{state.settings.display_name?state.settings.display_name+'，':''}把日子，過成喜歡的樣子。</h2><p>整理工作，記錄生活。把注意力留給重要的事。</p></div></GlassCard>
  {enabled.includes('plans')&&<GlassCard className="panel home-planning-calendar"><div className="panel-head home-calendar-heading"><h2><CalendarCheck2/>今日規劃</h2><button type="button" className="text-button" onClick={()=>navigate('plans',calendarDate)}>查看全部 <ArrowUpRight/></button></div>
  <PlanningCalendar today={today} date={calendarDate} onDate={setCalendarDate}/>
- <div className="home-calendar-agenda"><div className="panel-head calendar-agenda-head"><div><h3>{calendarDate===today?'今天':calendarDate} 的計劃</h3><span className="subtle">{calendarDate===today?'今日':'當日'}完成進度 · {selectedDaily.completed} / {selectedDaily.plans} 項已完成</span></div><button type="button" className="text-button" onClick={()=>onPlan(undefined,calendarDate)}><Plus/>新增計劃</button></div>
- {rows.length?<PlanSections rows={rows} onEdit={row=>onPlan(row,calendarDate)} onAdd={()=>onPlan(undefined,calendarDate)}/>:<p className="subtle calendar-empty">這天還沒有待辦計劃。</p>}
- <ShoppingAgenda date={calendarDate} compact/><CalendarEvents today={today} date={calendarDate}/></div></GlassCard>}
+ {showPlanAgenda&&<div className="home-calendar-agenda">
+ {showPlanProgress&&<div className="panel-head calendar-agenda-head"><div>{planVisibility.plans&&<h3>{calendarDate===today?'今天':calendarDate} 的計劃</h3>}<span className="subtle">{calendarDate===today?'今日':'當日'}完成進度 · {selectedDaily.completed} / {selectedDaily.plans} 項已完成</span></div>{planVisibility.plans&&<button type="button" className="text-button" onClick={()=>onPlan(undefined,calendarDate)}><Plus/>新增計劃</button>}</div>}
+ {planVisibility.plans&&(rows.length?<PlanSections rows={rows} onEdit={row=>onPlan(row,calendarDate)} onAdd={()=>onPlan(undefined,calendarDate)}/>:<p className="subtle calendar-empty">這天還沒有待辦計劃。</p>)}
+ {planVisibility.shopping&&<ShoppingAgenda date={calendarDate} compact/>}{planVisibility.events&&<CalendarEvents today={today} date={calendarDate}/>}</div>}</GlassCard>}
  <div className="section-heading"><h2>我的工具</h2><button className="text-button" onClick={onManage}>管理工具 <ArrowUpRight/></button></div>
  <HomeWidgetGrid items={bottomWidgets} label="首頁下方小工具" group="bottom" editing={editing} onEdit={beginEdit} onMove={moveWidget} drag={widgetDrag} onDragChange={setWidgetDrag} busy={widgetBusy}/>
  {!allWidgets.length&&!editing&&<GlassCard><Empty title="建立自己的工具空間" text="新增想放在首頁的小工具，不會影響其他頁面。" action="新增小工具" onAction={()=>{beginEdit();setAdding(true);}}/></GlassCard>}

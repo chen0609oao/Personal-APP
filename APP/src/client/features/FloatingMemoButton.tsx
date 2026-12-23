@@ -66,7 +66,7 @@ export function FloatingMemoButton({onOpen}:{onOpen:()=>void}){
     update({x:clamp(latest.current.x+direction[0]*24/Math.max(1,bounds.width)),y:clamp(latest.current.y+direction[1]*24/Math.max(1,bounds.height))});save();
   }
   return <div className="floating-memo-zone"><div className="floating-memo-rail" ref={rail}>
-    <button type="button" className="floating-memo-button" aria-label="浮動備忘錄，點擊開啟或拖曳移動" title="備忘錄 · 拖曳移動"
+    <button type="button" className="floating-memo-button" aria-label="浮動備忘錄，點擊開啟或拖曳移動" title="首頁備忘錄 · 拖曳移動" aria-haspopup="dialog"
       style={{left:position.x*100+'%',top:position.y*100+'%'}} data-dragging={dragging}
       onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
       onKeyDown={moveWithKeyboard} onContextMenu={event=>event.preventDefault()}

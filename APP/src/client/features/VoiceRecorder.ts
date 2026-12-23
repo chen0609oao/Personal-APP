@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 
 type Phase='idle'|'requesting'|'recording'|'stopping';
 type Clip={blob:Blob;seconds:number};
-type Capture={stream?:MediaStream;recorder?:MediaRecorder;chunks:Blob[];started:number;timer?:number;ticker?:number;previousMode?:string};
+type Capture={stream?:MediaStream;recorder?:MediaRecorder;chunks:Blob[];started:number;timer?:number;ticker?:number;previousMode?:string;context?:AudioContext;source?:MediaStreamAudioSourceNode;processor?:ScriptProcessorNode;gain?:GainNode;pcm?:Float32Array[];frames?:number;peak?:number};
 const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 function audioSession(){return (navigator as unknown as {audioSession?:{type:string}}).audioSession;}
 export function getVoiceAudioMode(){return audioSession()?.type;}
@@ -14,6 +14,8 @@ const maxSeconds=180;
 function release(c:Capture){
   window.clearTimeout(c.timer);window.clearInterval(c.ticker);
   c.stream?.getTracks().forEach(track=>track.stop());
+  try{c.source?.disconnect();c.processor?.disconnect();c.gain?.disconnect();}catch{/* already disconnected */}
+  if(c.context)void c.context.close().catch(()=>undefined);
   if(c.previousMode!==undefined&&audioSession()?.type==='play-and-record')setVoiceAudioMode(c.previousMode);
 }
 function recordingError(error:unknown){
@@ -24,9 +26,10 @@ function recordingError(error:unknown){
   return '無法開始錄音，請重試或用下方鍵盤聽寫。';
 }
 export function useVoiceRecorder(){
-  const [phase,setPhase]=useState<Phase>('idle'),[seconds,setSeconds]=useState(0),[clip,setClip]=useState<Clip|null>(null),[error,setError]=useState('');
+  const [phase,setPhase]=useState<Phase>('idle'),[seconds,setSeconds]=useState(0),[clip,setClip]=useState<Clip|null>(null),[error,setError]=useState(''),[level,setLevel]=useState(0),[inputStatus,setInputStatus]=useState('');
   const capture=useRef<Capture|null>(null);
-  const supported=typeof MediaRecorder==='function'&&typeof navigator.mediaDevices?.getUserMedia==='function';
+  const Ctx=window.AudioContext||(window as unknown as {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
+  const supported=(typeof MediaRecorder==='function'||!!Ctx)&&typeof navigator.mediaDevices?.getUserMedia==='function';
   function abandon(c:Capture){
     if(capture.current===c)capture.current=null;
     if(c.recorder&&c.recorder.state!=='inactive')try{c.recorder.stop();}catch{/* already ended */}
@@ -36,14 +39,19 @@ export function useVoiceRecorder(){
     if(capture.current!==c)return;
     capture.current=null;
     const length=Math.max(0,Math.round((Date.now()-c.started)/1000));
-    const blob=new Blob(c.chunks,{type:c.chunks.find(part=>part.type)?.type||c.recorder?.mimeType||'audio/mp4'});
-    release(c);setPhase('idle');
+    let blob=new Blob(c.chunks,{type:c.chunks.find(part=>part.type)?.type||c.recorder?.mimeType||'audio/mp4'});
+    // Prefer live-captured WAV on Apple devices when enough samples actually arrived.
+    if(c.context&&c.pcm&&c.frames&&c.frames/c.context.sampleRate>=Math.max(.15,length*.7)&&(c.peak??0)>.002){
+      if(appleMobile||!blob.size)blob=pcmWav(c.pcm,c.frames,c.context.sampleRate);
+    }
+    release(c);setPhase('idle');setLevel(0);setInputStatus('');
     if(blob.size){setClip({blob,seconds:length});setError(message);}
     else setError(message||'這段錄音沒有收到音訊，請重新錄音或改用鍵盤聽寫。');
   }
   function stop(){
     const c=capture.current;if(!c)return;
-    if(!c.recorder){abandon(c);setPhase('idle');setError('已取消麥克風要求。');return;}
+    if(!c.stream){abandon(c);setPhase('idle');setError('已取消麥克風要求。');return;}
+    if(!c.recorder){finish(c);return;}
     window.clearTimeout(c.timer);window.clearInterval(c.ticker);
     setPhase('stopping');
     c.timer=window.setTimeout(()=>finish(c,'錄音已停止，請確認收到的內容。'),5000);
@@ -51,27 +59,43 @@ export function useVoiceRecorder(){
   }
   async function start(){
     if(!supported||capture.current||clip)return;
-    setError('');setSeconds(0);setPhase('requesting');
+    setError('');setSeconds(0);setLevel(0);setInputStatus('');setPhase('requesting');
     const c:Capture={chunks:[],started:0,previousMode:audioSession()?.type};capture.current=c;
-    setVoiceAudioMode('play-and-record');
+    // Request the mic inside the real tap; don't change the audio session before permission.
     c.timer=window.setTimeout(()=>{
       if(capture.current===c){abandon(c);setPhase('idle');setError('尚未取得麥克風。請確認權限或改按鍵盤聽寫。');}
-    },25000);
+    },15000);
     try{
-      const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      const pending=navigator.mediaDevices.getUserMedia({audio:true,video:false});
+      // Unlock Web Audio while the click is still active, in parallel with the native permission request.
+      if(Ctx){try{c.context=new Ctx();void c.context.resume().catch(()=>undefined);}catch{/* MediaRecorder remains available */}}
+      const stream=await pending;
       if(capture.current!==c){stream.getTracks().forEach(track=>track.stop());return;}
       c.stream=stream;window.clearTimeout(c.timer);
+      const track=stream.getAudioTracks()[0];if(!track||track.readyState!=='live')throw new DOMException('No active track','NotFoundError');
+      setVoiceAudioMode('play-and-record');
+      const trackStatus=()=>{if(capture.current===c)setInputStatus(track.muted?'麥克風目前未傳入聲音，請檢查權限或其他錄音程式。':'');};
+      track.onmute=trackStatus;track.onunmute=trackStatus;track.onended=()=>{if(capture.current===c)stop();};trackStatus();
+      if(c.context){try{
+        c.pcm=[];c.frames=0;c.peak=0;
+        c.source=c.context.createMediaStreamSource(stream);c.processor=c.context.createScriptProcessor(4096,1,1);c.gain=c.context.createGain();c.gain.gain.value=0;
+        let last=0;c.processor.onaudioprocess=e=>{if(capture.current!==c)return;const samples=e.inputBuffer.getChannelData(0);let peak=0;for(const x of samples)peak=Math.max(peak,Math.abs(x));c.peak=Math.max(c.peak??0,peak);if((c.frames??0)<c.context!.sampleRate*maxSeconds){c.pcm!.push(new Float32Array(samples));c.frames=(c.frames??0)+samples.length;}if(Date.now()-last>100){last=Date.now();setLevel(Math.min(1,peak*5));}};
+        c.source.connect(c.processor);c.processor.connect(c.gain);c.gain.connect(c.context.destination);void c.context.resume().catch(()=>undefined);
+      }catch{/* Browser recorder is the fallback. */}}
       const formats=appleMobile?['audio/mp4','audio/webm;codecs=opus','audio/webm']:['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
-      const mime=formats.find(type=>MediaRecorder.isTypeSupported?.(type));
-      let recorder:MediaRecorder;
-      try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}catch{recorder=new MediaRecorder(stream);}
+      const mime=typeof MediaRecorder==='function'?formats.find(type=>MediaRecorder.isTypeSupported?.(type)):undefined;
+      let recorder:MediaRecorder|undefined;
+      if(typeof MediaRecorder==='function'){try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}catch{try{recorder=new MediaRecorder(stream);}catch{/* PCM fallback */}}}
       c.recorder=recorder;
+      if(!recorder&&!c.processor)throw Error('No recording support');
+      if(recorder){
       recorder.ondataavailable=event=>{if(capture.current===c&&event.data.size)c.chunks.push(event.data);};
       recorder.onstop=()=>finish(c);
-      recorder.onerror=()=>{if(capture.current===c){if(recorder.state!=='inactive')stop();else finish(c,'錄音中斷，請確認收到的內容。');}};
-      c.started=Date.now();
+      recorder.onerror=()=>{if(capture.current===c){if(recorder!.state!=='inactive')stop();else finish(c,'錄音中斷，請確認收到的內容。');}};
       // On iOS, request one complete finalized file instead of fragmented MP4 chunks.
-      if(appleMobile)recorder.start();else recorder.start(1000);
+      try{if(appleMobile)recorder.start();else recorder.start(1000);}catch{c.recorder=undefined;if(!c.processor)throw Error('Recorder could not start');}
+      }
+      c.started=Date.now();
       setPhase('recording');
       c.ticker=window.setInterval(()=>{if(capture.current===c)setSeconds(Math.min(maxSeconds,Math.floor((Date.now()-c.started)/1000)));},250);
       c.timer=window.setTimeout(()=>{if(capture.current===c)stop();},maxSeconds*1000);
@@ -80,13 +104,20 @@ export function useVoiceRecorder(){
     }
   }
   useEffect(()=>{
-    const visibility=()=>{if(document.hidden)stop();};
+    const visibility=()=>{if(document.hidden&&capture.current?.stream&&capture.current.started)stop();};
     document.addEventListener('visibilitychange',visibility);
     return ()=>{document.removeEventListener('visibilitychange',visibility);if(capture.current)abandon(capture.current);};
   },[]);
-  return {supported,phase,seconds,clip,error,start,stop,clear:()=>{setClip(null);setError('');}};
+  return {supported,phase,seconds,clip,error,level,inputStatus,start,stop,importFile:(file:File)=>{if(capture.current)return;setError('');if(file.size>20*1024*1024){setError('音檔超過 20 MB，請選擇較短的錄音。');return;}if(!file.size||!(/audio\//.test(file.type)||/\.(wav|m4a|mp3|mp4|webm|ogg|flac)$/i.test(file.name))){setError('請選擇有效的音訊檔。');return;}setClip({blob:file,seconds:0});},clear:()=>{setClip(null);setError('');}};
 }
 
+function pcmWav(chunks:Float32Array[],frames:number,rate:number):Blob{
+  const length=Math.min(frames,Math.round(rate*maxSeconds)),buffer=new ArrayBuffer(44+length*2),v=new DataView(buffer);
+  const tag=(at:number,t:string)=>{for(let i=0;i<t.length;i++)v.setUint8(at+i,t.charCodeAt(i));};
+  tag(0,'RIFF');v.setUint32(4,36+length*2,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,length*2,true);
+  let i=0;for(const chunk of chunks){for(const x of chunk){if(i>=length)break;v.setInt16(44+2*i++,Math.round(Math.max(-1,Math.min(1,x))*32767),true);}}
+  return new Blob([buffer],{type:'audio/wav'});
+}
 /** Convert the browser-specific recording format into 16 kHz mono PCM WAV.
  * The bounded capture size keeps the inline request reasonably small. */
 export async function recordingAsWav(blob:Blob):Promise<Blob>{
@@ -102,7 +133,8 @@ export async function recordingAsWav(blob:Blob):Promise<Blob>{
     else{if(!Ctx)throw Error('無法解碼音訊');ctx=new Ctx();buffer=await ctx.decodeAudioData(bytes);}
   }catch{throw Error('無法讀取這段錄音，請重新錄製。');}
   finally{if(ctx)try{await ctx.close();}catch{/* already closed */}}
-  const rate=16000,length=Math.min(maxSeconds*rate,Math.round(buffer.duration*rate));
+  if(buffer.duration>maxSeconds+1)throw Error('音檔超過 3 分鐘，請先分段再轉文字。');
+  const rate=16000,length=Math.round(buffer.duration*rate);
   if(!length)throw Error('錄音沒有可辨識的音訊，請重錄。');
   const bytes=new ArrayBuffer(44+length*2),view=new DataView(bytes);
   const tag=(offset:number,value:string)=>{for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i));};

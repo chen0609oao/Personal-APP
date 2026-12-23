@@ -370,6 +370,11 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
                 <li><span>5</span><div><b>回到本頁按「開始捷徑語音日記」</b><small>首次允許聽寫、ChatGPT 與打開網址。回覆會出現在日記預覽。若 iOS 改開 Safari 而非主畫面 APP，回原 APP 按下方「貼回捷徑結果」即可。</small></div></li>
               </ol>
               <p className="subtle">返回結果用網址片段傳遞，不送至 GitHub；本頁立即移除片段，但仍可能短暫出現在瀏覽器或系統紀錄。請避免機敏內容。</p>
+              <div className="voice-key-guide-content">
+                <strong>iOS 使用者：直接取得已完成的捷徑</strong>
+                <p>已安裝並登入 ChatGPT APP 的使用者，可以直接加入此捷徑，省去上方手動建立的步驟。加入後，回到日記按「開始捷徑語音日記」。</p>
+                <a href="https://www.icloud.com/shortcuts/6ffe043df8cb472d9365a86b41c040bc" target="_blank" rel="noopener noreferrer">加入「日常之間 GPT 日記」捷徑 <ExternalLink size={14}/></a>
+              </div>
             </details>
             <button type="button" disabled={busy} onClick={()=>void pasteAIResult()}>貼回捷徑結果</button>
           </>}

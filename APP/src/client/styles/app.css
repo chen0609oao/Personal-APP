@@ -463,3 +463,12 @@
 .home-memo-opacity>span{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
 .home-memo-opacity input{width:100%;min-width:0;min-height:32px;accent-color:var(--focus-color);cursor:pointer}
 .home-memo-opacity small{color:var(--muted);font-size:var(--type-caption)}
+
+/* Voice diary: explicit capture and system-dictation paths on mobile. */
+.voice-mode-selector{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;padding:.25rem;border:1px solid var(--glass-border);border-radius:var(--radius-control);background:var(--input-tint)}
+.voice-mode-selector button{min-width:0;min-height:44px;font-size:var(--type-label);padding:.35rem .2rem;border-color:transparent;background:transparent;white-space:normal}
+.voice-mode-selector button[aria-pressed=true]{background:var(--control-active);border-color:var(--glass-highlight);color:var(--text-primary)}
+.voice-keyboard-button{min-width:0;white-space:normal}
+.voice-recorded-clip{min-width:0;display:grid;gap:.6rem;padding:.65rem;border:1px solid var(--glass-border);border-radius:var(--radius-control);background:var(--input-tint)}
+.voice-recorded-clip audio{width:100%;max-width:100%;min-width:0;display:block}
+.voice-recorded-clip a{justify-self:start}

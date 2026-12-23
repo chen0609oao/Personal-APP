@@ -1,4 +1,4 @@
-import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, StickyNote, Timer, BookOpen, Hourglass, Camera, Plane } from 'lucide-react';
+import { LayoutDashboard, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, ChartNoAxesCombined, StickyNote, Timer, BookOpen, Hourglass } from 'lucide-react';
 
 export const toolCatalog = [
   {id:'plans',title:'今日規劃',icon:CalendarCheck2,description:'行事曆、待辦與購物清單'},
@@ -10,8 +10,6 @@ export const toolCatalog = [
   {id:'focus',title:'專注計時',icon:Timer,description:'番茄鐘與專注紀錄'},
   {id:'reading',title:'閱讀紀錄',icon:BookOpen,description:'書單、頁數與閱讀心得'},
   {id:'countdown',title:'重要日子',icon:Hourglass,description:'紀念日、生日及倒數'},
-  {id:'album',title:'生活相簿',icon:Camera,description:'生活照片及回憶'},
-  {id:'travel',title:'旅行紀錄',icon:Plane,description:'旅行地點、日期及行程'},
 ] as const;
 export type ToolId=typeof toolCatalog[number]['id'];
 export type Page='home'|ToolId|'settings';

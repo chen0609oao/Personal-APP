@@ -34,12 +34,11 @@ export function ImportantDayReadout({row,today}:{row:ToolRecord;today:string}){
     <div className="important-day-details"><span className="subtle">{display.dateLabel}</span><time dateTime={display.date}>{display.date}</time>{row.fields.annual&&<span className="subtle">每年重複</span>}{display.secondary&&<div className="important-day-secondary"><span className="subtle">{display.secondary.label}</span><strong>{fmt(display.secondary.days)} 天</strong>{display.secondary.date&&<time className="subtle" dateTime={display.secondary.date}>{display.secondary.date}</time>}</div>}</div>
   </div>;
 }
-/** Each opted-in record receives its own home card, in a stable creation order. */
-export function PinnedImportantDays({rows,today,onOpen}:{rows:ToolRecord[];today:string;onOpen:()=>void}){
-  if(!rows.length)return null;
-  const visible=[...rows].sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
-  return <section className="home-important-days" aria-label="首頁重要日子">{visible.map(row=>{const display=importantDayDisplay(row,today);return <GlassCard as="button" type="button" className="home-important-day-card" key={row.id} onClick={onOpen} aria-label={'查看重要日子 '+fieldText(row,'title')+(display?'，'+display.label+' '+fmt(display.days)+' 天':'')}>
+/** Reusable card for a pinned important day in the customizable home grid. */
+export function ImportantDayHomeCard({row,today,onOpen}:{row:ToolRecord;today:string;onOpen:()=>void}){
+  const display=importantDayDisplay(row,today);
+  return <GlassCard as="button" type="button" className="home-important-day-card" onClick={onOpen} aria-label={'查看重要日子 '+fieldText(row,'title')+(display?'，'+display.label+' '+fmt(display.days)+' 天':'')}>
     <div className="home-important-day-top"><span className="home-important-day-title"><Hourglass/><strong>{fieldText(row,'title')}</strong></span><ArrowUpRight className="home-important-day-arrow"/></div>
     <ImportantDayReadout row={row} today={today}/>
-  </GlassCard>;})}</section>;
+  </GlassCard>;
 }

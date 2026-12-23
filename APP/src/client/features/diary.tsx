@@ -43,6 +43,7 @@ async function requestOpenAI(endpoint:string,token:string,text:string,audio:File
   if(typeof result?.text!=='string'||!result.text.trim())throw Error('GPT 沒有回傳日記。');
   return {text:result.text.trim(),transcript:typeof result.transcript==='string'?result.transcript.trim():text};
 }
+function audioExtension(blob:Blob){if(blob instanceof File){const ext=blob.name.split('.').pop()?.toLowerCase();if(ext&&['wav','mp4','m4a','mp3','webm','ogg','flac'].includes(ext))return ext;}return blob.type.includes('wav')?'wav':blob.type.includes('mp4')?'m4a':blob.type.includes('ogg')?'ogg':blob.type.includes('mpeg')?'mp3':blob.type.includes('flac')?'flac':'webm';}
 const appendText=(body:string,addition:string)=>body.trim()?body.trimEnd()+'\n\n'+addition.trim():addition.trim();
 
 type GeminiPart={text:string}|{inlineData:{mimeType:string;data:string}};
@@ -96,7 +97,7 @@ function ApiKeyGuide(){
         <li><span>3</span><div><b>建立新的秘密金鑰</b><small>在自己的專案選擇 Create new secret key，設定適當權限並私下保存。完整金鑰只在建立時顯示。</small></div></li>
         <li><span>4</span><div><b>設定安全的伺服器</b><small>GPT API 金鑰不能放在公開 GitHub 網頁或直接貼到聊天室。可部署本 APP 提供的私人後端範本，將金鑰放在伺服器秘密變數。完成後選 GPT API，輸入網址與存取碼。</small></div></li>
       </ol>
-      <p>請勿將任何金鑰傳給他人或提交到 GitHub。若只想使用已訂閱的 ChatGPT，無須建立額外 API 金鑰。</p>
+      <p>請勿將任何金鑰傳給他人或提交到 GitHub。若只想使用已訂閱的 ChatGPT，可先採用 iPhone 捷徑。公開網頁直接使用 Plus 額度需取得官方資格。</p>
     </div>
   </details>;
 }
@@ -254,7 +255,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
     const blob=wavBlob??recorder.clip?.blob;
     if(!blob)return null;
     if(blob instanceof File)return blob;
-    const extension=blob.type.includes('wav')?'wav':blob.type.includes('mp4')?'m4a':blob.type.includes('ogg')?'ogg':'webm';
+    const extension=audioExtension(blob);
     return new File([blob],'語音日記-'+date+'.'+extension,{type:blob.type});
   }
   async function shareRecording(){
@@ -388,7 +389,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
         {recorder.phase==='requesting'&&<small role="status">請留意 iPhone 麥克風授權提示；若一直未跳出，請用原生捷徑。</small>}
         {!busy&&!recorder.clip&&preview===null&&<><input type="file" accept="audio/*,.m4a,.mp3,.wav,.mp4,.webm,.ogg,.flac" ref={fileInput} hidden onChange={e=>{const f=e.target.files?.[0];if(f){autoPending.current=false;recorder.importFile(f);}e.target.value='';}}/><button type="button" onClick={()=>fileInput.current?.click()}>匯入錄音／語音備忘錄</button></>}
         <button type="button" className="voice-keyboard-button" disabled={captureBusy||state==='writing'||preview!==null} onClick={useKeyboard}><Mic/>鍵盤聽寫（免金鑰）</button>
-        {recorder.error&&<div role="status" className="error-notice">{recorder.error}</div>}
+        {recorder.error&&<div role="status" className="error-notice">{recorder.error}{iosDevice&&<small style={{display:'block',marginTop:6}}>請用 Safari 開啟同一網址，從頁面選單的「網站設定」檢查麥克風是否允許；如果仍然不行，使用上方原生 ChatGPT 捷徑。</small>}</div>}
         {recorder.clip&&<div className="voice-recorded-clip"><strong>錄音已完成{recorder.clip.seconds?' · '+recorder.clip.seconds+' 秒':' · 匯入音檔'}</strong>
           {audioCheck==='checking'&&<small role="status" className="subtle">正在檢查錄音及準備相容播放格式…</small>}
           {audioCheck==='quiet'&&<small role="status" className="error-notice">錄音檔已有資料，但音量極低。可能沒有錄到聲音，請確認麥克風並靠近手機重錄。</small>}
@@ -397,7 +398,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
           {audioUrl&&audioCheck!=='checking'&&<><audio ref={audioPlayer} controls preload="metadata" src={iosDevice&&wavUrl?wavUrl:audioUrl} onPlay={activatePlayback} onPause={restorePlayback} onEnded={restorePlayback} onError={()=>{restorePlayback();setNotice('音訊播放器無法讀取此檔，請下載錄音或試試相容格式。');}}/>
             <button type="button" onClick={()=>void playRecording()}><Play/>播放錄音</button>
             {wavUrl&&<a className="text-button" download={'語音日記-'+date+'.wav'} href={wavUrl}><Download/>下載相容 WAV 錄音</a>}
-            <a className="text-button" download={'語音日記-'+date+(recorder.clip.blob.type.includes('mp4')?'.m4a':recorder.clip.blob.type.includes('ogg')?'.ogg':'.webm')} href={audioUrl}><Download/>下載原始錄音</a>
+            <a className="text-button" download={'語音日記-'+date+('.'+audioExtension(recorder.clip.blob))} href={audioUrl}><Download/>下載原始錄音</a>
             <button type="button" onClick={()=>void shareRecording()}><Share2/>分享錄音到其他 APP</button>
             <button type="button" onClick={()=>void copyAudioInstruction()}>複製 ChatGPT 整理指令</button>
             <button type="button" disabled={busy} onClick={()=>void pasteAIResult()}>貼回 ChatGPT 回覆</button>

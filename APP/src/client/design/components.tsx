@@ -36,7 +36,7 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
   const edgeFrame = useRef<number | null>(null);
   const dragX = useRef<number | null>(null);
   const lastFrameTime = useRef<number>(0);
-  const gesture = useRef<{ kind: 'pointer' | 'touch'; id: number; x: number; y: number; dragging: boolean } | null>(null);
+  const gesture = useRef<{ kind: 'pointer' | 'touch'; mode: 'select' | 'pan'; id: number; x: number; y: number; startScroll: number; dragging: boolean } | null>(null);
   const suppressClick = useRef(false);
   const selectionVersion = useRef(0);
   const activeIndex = Math.max(0, items.findIndex(item => item.id === active));
@@ -163,14 +163,25 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
     setDragPosition(null);
     if (target) select(target.id);
   }
+  // The selected pill is a scrubber; the rest of an overflowing rail can be
+  // swiped freely to reveal more tools, without changing the current page.
+  function gestureMode(target: EventTarget | null): 'select' | 'pan' {
+    const viewport = viewportRef.current;
+    const overflow = viewport && viewport.scrollWidth > viewport.clientWidth + 1;
+    const selected = target instanceof Element && target.closest('.toolbar-item.highlighted');
+    return overflow && !selected ? 'pan' : 'select';
+  }
   function startGesture(event: PointerEvent<HTMLElement>) {
     // Native touch events take priority, while touch pointer events also provide a fallback.
     if (!event.isPrimary || event.button !== 0 || (event.pointerType === 'touch' && gesture.current?.kind === 'touch')) return;
     stopEdgeScroll();
     const vp = viewportRef.current;
-    if (vp) vp.scrollTo({left: vp.scrollLeft, behavior: 'auto'});
     suppressClick.current = false;
-    gesture.current = { kind: 'pointer', id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+    const mode = gestureMode(event.target);
+    // Native touch scrolling supplies momentum and works with iOS Safari.
+    if (event.pointerType === 'touch' && mode === 'pan') { gesture.current = null; return; }
+    if (vp) vp.scrollTo({left: vp.scrollLeft, behavior: 'auto'});
+    gesture.current = { kind: 'pointer', mode, id: event.pointerId, x: event.clientX, y: event.clientY, startScroll: vp?.scrollLeft ?? 0, dragging: false };
   }
   function moveGesture(event: PointerEvent<HTMLElement>) {
     const g = gesture.current;
@@ -184,14 +195,20 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional on older browsers */ }
     }
     event.preventDefault();
-    updateDrag(event.clientX);
+    if (g.mode === 'pan') {
+      const vp = viewportRef.current;
+      if (vp) vp.scrollLeft = g.startScroll + g.x - event.clientX;
+    } else updateDrag(event.clientX);
   }
   function endGesture(event: PointerEvent<HTMLElement>) {
     const g = gesture.current;
     if (g?.kind !== 'pointer' || g.id !== event.pointerId) return;
     if (!g.dragging) { gesture.current = null; return; } // A tap uses the native button click.
     event.preventDefault();
-    finishAt(event.clientX);
+    if (g.mode === 'pan') {
+      gesture.current = null;
+      suppressClick.current = true;
+    } else finishAt(event.clientX);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   }
   function cancelGesture(event: PointerEvent<HTMLElement>) {
@@ -214,9 +231,12 @@ export function FloatingToolbar({ items, active, onSelect }: { items: readonly T
       if (!touch) return;
       stopEdgeScroll();
       const vp = viewportRef.current;
-      if (vp) vp.scrollTo({left: vp.scrollLeft, behavior: 'auto'});
       suppressClick.current = false;
-      gesture.current = { kind: 'touch', id: touch.identifier, x: touch.clientX, y: touch.clientY, dragging: false };
+      // Do not preventDefault for a swipe outside the selected pill. The
+      // overflow viewport handles the gesture and decelerates naturally.
+      if (gestureMode(event.target) === 'pan') { gesture.current = null; return; }
+      if (vp) vp.scrollTo({left: vp.scrollLeft, behavior: 'auto'});
+      gesture.current = { kind: 'touch', mode: 'select', id: touch.identifier, x: touch.clientX, y: touch.clientY, startScroll: vp?.scrollLeft ?? 0, dragging: false };
     };
     const touchMove = (event: TouchEvent) => {
       const g = gesture.current;

@@ -317,3 +317,26 @@
 .important-day-pin-switch[aria-checked=true] .important-day-switch-track i{transform:translateX(1.13rem);background:var(--text)}
 @media(max-width:600px){.home-important-days{grid-template-columns:1fr}.important-day-readout{gap:.65rem}.important-day-number strong{font-size:clamp(2.3rem,12vw,3.6rem)}}
 @media(prefers-reduced-motion:reduce){.important-day-switch-track,.important-day-switch-track i{transition:none}}
+
+/* Home widgets stay compact; the full important-day tool keeps its expanded readout. */
+.home-important-days{grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr));gap:var(--space-3)}
+.home-important-day-card{aspect-ratio:1.12;min-height:8.5rem;align-self:stretch;justify-content:space-between;padding:clamp(.7rem,2.5vw,1rem);gap:.4rem}
+.home-important-day-card .home-important-day-title{gap:.3rem;align-items:flex-start}
+.home-important-day-card .home-important-day-title strong{font-size:clamp(.85rem,3.6vw,1.05rem);line-height:1.3}
+.home-important-day-card .home-important-day-title svg,.home-important-day-card .home-important-day-arrow{width:.9rem;height:.9rem;margin-top:.1rem}
+.home-important-day-card .home-important-day-top{gap:.3rem}
+.home-important-day-card .important-day-readout{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:.35rem;padding:.2rem 0 0}
+.home-important-day-card .important-day-primary{flex:none;width:100%;gap:.15rem}
+.home-important-day-card .important-day-label{font-size:.76rem;line-height:1.3}
+.home-important-day-card .important-day-number{gap:.25rem}
+.home-important-day-card .important-day-number strong{font-size:clamp(1.8rem,7.8vw,2.75rem);line-height:1.05}
+.home-important-day-card .important-day-number>span{font-size:.8rem}
+.home-important-day-card .important-day-details{align-items:flex-start;text-align:left;font-size:.76rem;line-height:1.3;gap:.2rem;width:100%}
+.home-important-day-card .important-day-details>.subtle{display:none}
+.home-important-day-card .important-day-secondary{flex-direction:row;align-items:baseline;text-align:left;flex-wrap:wrap;gap:.2rem .35rem;margin-top:.15rem;padding-top:.35rem;width:100%}
+.home-important-day-card .important-day-secondary strong,.home-important-day-card .important-day-secondary .subtle{font-size:.75rem}
+.home-important-day-card .important-day-secondary time{display:none}
+@media(max-width:600px){
+  .home-important-days{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(.45rem,2vw,.8rem)}
+  .home-important-day-card{aspect-ratio:1.05;min-height:8rem}
+}

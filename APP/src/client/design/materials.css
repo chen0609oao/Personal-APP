@@ -28,7 +28,7 @@
 [data-layout=narrow] .toolbar-scrubber .toolbar-item{padding:var(--space-1);min-width:0}
 @media(prefers-reduced-motion:reduce){.toolbar-scrubber::before{transition:none}}
 
-/* Phone navigation must be a fixed, direct-touch control, never a native scroll strip. */
+/* Fixed side buttons with a directly scrollable center rail on phones. */
 @media(max-width:48rem){
   .floating-toolbar{width:min(calc(100vw - var(--space-4)),35rem);max-width:calc(100vw - var(--space-4));gap:var(--space-1)}
   .floating-toolbar .toolbar-home-orb{display:inline-flex}
@@ -40,10 +40,23 @@
   .floating-toolbar .toolbar-item{width:100%;min-width:0;padding:var(--space-1) 0;touch-action:none}
 }
 
-/* The home and menu orbs stay fixed; only the center track moves when held at an edge. */
+/* The home and menu orbs stay fixed; the center rail can pan or scrub. */
 .toolbar-viewport{min-width:0;max-width:100%;flex:0 1 auto;overflow:hidden;scrollbar-width:none;scroll-behavior:auto;touch-action:none}
 .toolbar-viewport::-webkit-scrollbar{display:none;width:0;height:0}
 [data-layout=narrow] .toolbar-viewport{width:100%;flex:1 1 0%;min-width:0}
 @media(max-width:48rem){
   .floating-toolbar .toolbar-viewport{width:100%;min-width:0;flex:1 1 0%}
 }
+
+/* Direct horizontal swipe / trackpad scroll, with no visible scrollbar.
+   Restrict the custom drag gesture to the active pill when the rail overflows. */
+.floating-toolbar .toolbar-capsule,
+.floating-toolbar .toolbar-scrubber,
+.floating-toolbar .toolbar-scrubber .toolbar-item{touch-action:pan-x pan-y}
+.floating-toolbar .toolbar-viewport{
+  overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
+  touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+}
+.floating-toolbar .toolbar-viewport::-webkit-scrollbar{display:none;width:0;height:0}
+.floating-toolbar .toolbar-scrubber{flex:none;min-width:100%}
+.floating-toolbar .toolbar-scrubber .toolbar-item.highlighted{touch-action:none}

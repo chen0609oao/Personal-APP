@@ -50,13 +50,13 @@ function FocusHomeWidget({wide,onOpen}:{wide:boolean;onOpen:()=>void}){
   </GlassCard>;
 }
 
-export function MemoEditor({ id, row, onRemoveDraft }: { id: string; row?: Row; onRemoveDraft: () => void }) {
-  const { saver, rowRef } = useAutoRecord('memos', id, { content: row ? str(row, 'content') : '' }, row), data = useData(), ask = useAsk(), [error, setError] = useState('');
+export function MemoEditor({ id, row, onRemoveDraft, draftScope }: { id: string; row?: Row; onRemoveDraft: () => void; draftScope?: string }) {
+  const { saver, rowRef } = useAutoRecord('memos', id, { content: row ? str(row, 'content') : '' }, row, draftScope), data = useData(), ask = useAsk(), [error, setError] = useState('');
   async function remove() { if (!await ask({ title: '刪除這則備忘？', message: '備忘內容將被移除。', confirm: '刪除', danger: true })) return; saver.dispose(); try { if (saver.running) await saver.running.catch(()=>undefined); if (rowRef.current) await data.remove('memos', rowRef.current); saver.discard(); onRemoveDraft(); } catch(e) { setError((e as Error).message); } finally { saver.disposed=false; } }
   return <div className="memo-card"><textarea aria-label="備忘內容" placeholder="隨手記下靈感、提醒，或一件小事…" value={saver.value.content} onChange={e => saver.schedule({ content: e.target.value })} autoFocus={!row}/><div className="memo-footer"><SaveControls saver={saver}/><button className="icon-button" aria-label="刪除備忘" onClick={() => void remove()}><Trash2/></button></div><ErrorNotice error={saver.error || error}/></div>;
 }
 /** The floating shortcut uses the same memo records and autosave editor as
- * the full notes page, but never navigates away from the dashboard. */
+ * the full notes page, without navigating away from the current page. */
 function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose,memoAppearance}:{rows:Row[];drafts:string[];onAdd:()=>void;onRemoveDraft:(id:string)=>void;onClose:()=>void;memoAppearance:ReturnType<typeof useFloatingMemoOpacity>}){
   const [query,setQuery]=useState(''),[focused,setFocused]=useState<string|null>(null);
   const saved=[...rows].sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
@@ -76,7 +76,7 @@ function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose,memoAppearance}:
       <div className="home-memo-popup-list">
         {ids.map(id=>{const row=saved.find(item=>item.id===id);return <div className="home-memo-entry" key={id} hidden={!matching(id)} onFocusCapture={()=>setFocused(id)} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget))setFocused(value=>value===id?null:value);}}>
           {row&&<time className="subtle home-memo-entry-time" dateTime={row.created_at}>{new Date(row.created_at).toLocaleString('zh-TW',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}</time>}
-          <MemoEditor id={id} row={row} onRemoveDraft={()=>onRemoveDraft(id)}/>
+          <MemoEditor id={id} row={row} draftScope="floating-memo" onRemoveDraft={()=>onRemoveDraft(id)}/>
         </div>;})}
         {!ids.some(matching)&&<Empty title={query?'沒有符合的備忘':'尚無備忘'} text={query?'試試其他關鍵字。':undefined} action={query?undefined:'新增備忘'} onAction={add}/>}
       </div>
@@ -85,10 +85,9 @@ function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose,memoAppearance}:
   </Modal>;
 }
 
-export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage,planVisibility}:{today:string;navigate:(page:Page,date?:string)=>void;onPlan:(row?:Row,date?:string)=>void;onExpense:()=>void;enabled:ToolId[];onManage:()=>void;planVisibility:PlanVisibility}){
- const {state}=useData(),tools=useTools(),draftGuard=useDrafts(),[drafts,setDrafts]=useState<string[]>([]),[calendarDate,setCalendarDate]=useState(today),daily=visiblePlanningProgress(stats(state.tables,today,today),tools.records,today,today,planVisibility);
- const showPlanProgress=planVisibility.plans||planVisibility.shopping,showPlanAgenda=showPlanProgress||planVisibility.events;
- const planDescription=['行事曆',...(planVisibility.plans?['待辦']:[]),...(planVisibility.shopping?['購物清單']:[]),...(planVisibility.events?['行程與約會']:[])].join('、');
+/** Global memo shortcut. The app shell keeps it mounted across route changes. */
+export function FloatingMemoDock(){
+ const {state}=useData(),draftGuard=useDrafts(),[drafts,setDrafts]=useState<string[]>([]);
  const memoAppearance=useFloatingMemoOpacity();
  const [memoOpen,setMemoOpen]=useState(false);
  const memoTransition=useRef(false);
@@ -108,6 +107,14 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage,plan
    try{if(await draftGuard.leave()){setDrafts([]);setMemoOpen(false);}}
    finally{memoTransition.current=false;}
  }
+ return <><FloatingMemoButton onOpen={()=>void openMemo()} opacity={memoAppearance.opacity} open={memoOpen}/>
+ {memoOpen&&<HomeMemoPopup rows={state.tables.memos} drafts={drafts} onAdd={addMemo} onRemoveDraft={removeMemoDraft} onClose={()=>void closeMemo()} memoAppearance={memoAppearance}/>}</>;
+}
+
+export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage,planVisibility}:{today:string;navigate:(page:Page,date?:string)=>void;onPlan:(row?:Row,date?:string)=>void;onExpense:()=>void;enabled:ToolId[];onManage:()=>void;planVisibility:PlanVisibility}){
+ const {state}=useData(),tools=useTools(),[calendarDate,setCalendarDate]=useState(today),daily=visiblePlanningProgress(stats(state.tables,today,today),tools.records,today,today,planVisibility);
+ const showPlanProgress=planVisibility.plans||planVisibility.shopping,showPlanAgenda=showPlanProgress||planVisibility.events;
+ const planDescription=['行事曆',...(planVisibility.plans?['待辦']:[]),...(planVisibility.shopping?['購物清單']:[]),...(planVisibility.events?['行程與約會']:[])].join('、');
  const rows=state.tables.plans.filter(r=>r.date===calendarDate),selectedDaily=visiblePlanningProgress(stats(state.tables,calendarDate,calendarDate),tools.records,calendarDate,calendarDate,planVisibility);
  const values:Partial<Record<ToolId,string>>={plans:showPlanProgress?daily.completed+' / '+daily.plans+' 項':'月曆',expenses:money(daily.expense),diary:daily.diaryWritten?'已寫日記':'尚未寫日記',fitness:daily.workoutDays?'已完成打卡':'尚未打卡',games:duration(daily.gameMinutes),notes:state.tables.memos.length+' 則'};
  const widgets=useHomeWidgets(),[editing,setEditing]=useState(false),[adding,setAdding]=useState(false),[widgetBusy,setWidgetBusy]=useState(false),[widgetError,setWidgetError]=useState('');
@@ -146,7 +153,5 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage,plan
  <div className="section-heading"><h2>我的工具</h2><button className="text-button" onClick={onManage}>管理工具 <ArrowUpRight/></button></div>
  <HomeWidgetGrid items={bottomWidgets} label="首頁下方小工具" group="bottom" editing={editing} onEdit={beginEdit} onMove={moveWidget} drag={widgetDrag} onDragChange={setWidgetDrag} busy={widgetBusy}/>
  {!allWidgets.length&&!editing&&<GlassCard><Empty title="建立自己的工具空間" text="新增想放在首頁的小工具，不會影響其他頁面。" action="新增小工具" onAction={()=>{beginEdit();setAdding(true);}}/></GlassCard>}
- {enabled.includes('notes')&&<FloatingMemoButton onOpen={()=>void openMemo()} opacity={memoAppearance.opacity} open={memoOpen}/>}
- {enabled.includes('notes')&&memoOpen&&<HomeMemoPopup rows={state.tables.memos} drafts={drafts} onAdd={addMemo} onRemoveDraft={removeMemoDraft} onClose={()=>void closeMemo()} memoAppearance={memoAppearance}/>}
  {editing&&<HomeWidgetEditBar onAdd={()=>setAdding(true)} onDone={()=>{setAdding(false);setWidgetDrag(null);setEditing(false);}}/>}{adding&&<AddHomeWidgetDialog options={addOptions} onClose={()=>setAdding(false)} busy={widgetBusy} error={widgetError} onManage={()=>{setAdding(false);onManage();}} onDays={enabled.includes('countdown')?()=>{setAdding(false);navigate('countdown');}:undefined}/>}</>;
 }

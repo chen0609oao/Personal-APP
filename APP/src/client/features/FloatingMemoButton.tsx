@@ -39,7 +39,7 @@ function initialPosition():Position {
   return {x:1,y:.76};
 }
 
-/** A fixed home shortcut, with independent positioning and click/drag gestures. */
+/** A fixed app-wide shortcut, with independent positioning and click/drag gestures. */
 export function FloatingMemoButton({onOpen,opacity,open}:{onOpen:()=>void;opacity:number;open:boolean}){
   const [position,setPosition]=useState(initialPosition);
   const latest=useRef(position),rail=useRef<HTMLDivElement>(null);
@@ -110,7 +110,7 @@ export function FloatingMemoButton({onOpen,opacity,open}:{onOpen:()=>void;opacit
     });
   }
   return createPortal(<div className="floating-memo-zone" style={{left:viewport.left,top:viewport.top,width:viewport.width,height:viewport.height}}><div className="floating-memo-rail" ref={rail}>
-    <button type="button" className="floating-memo-button" aria-label="浮動備忘錄，點擊開啟，拖曳放開後自動靠邊" title="首頁備忘錄 · 拖曳移動" aria-haspopup="dialog"
+    <button type="button" className="floating-memo-button" aria-label="浮動備忘錄，點擊開啟，拖曳放開後自動靠邊" title="備忘錄 · 拖曳移動" aria-haspopup="dialog"
       style={{transition:!dragging&&awake&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ?'left 220ms ease-out, background var(--motion-fast), box-shadow var(--motion-fast)':undefined,
         left:position.x*100+'%',top:position.y*100+'%',opacity:awake||dragging||open?1:opacity/100}} data-dragging={dragging} data-awake={awake||dragging||open}

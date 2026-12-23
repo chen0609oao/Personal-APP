@@ -12,9 +12,9 @@ import type { Page } from '../app/App';
 import {toolCatalog,type ToolId} from '../tools/catalog';
 import {fieldText,useTools,type ToolRecord} from '../tools/workspace';
 import {ImportantDayHomeCard} from '../tools/ImportantDays';
-import {AddHomeWidgetDialog,HomeWidgetEditBar,HomeWidgetGrid,useHomeWidgets,type HomeWidget,type AddWidgetOption,type WidgetSize} from './HomeWidgets';
+import {AddHomeWidgetDialog,HomeWidgetEditBar,HomeWidgetGrid,useHomeWidgets,type HomeWidget,type AddWidgetOption,type WidgetSize,type WidgetGroup,type WidgetDrag} from './HomeWidgets';
 import {useFocusTimer} from '../tools/FocusTimerProvider';
-import {FloatingMemoButton} from './FloatingMemoButton';
+import {FloatingMemoButton,useFloatingMemoOpacity} from './FloatingMemoButton';
 
 function FocusHomeWidget({wide,onOpen}:{wide:boolean;onOpen:()=>void}){
   const {clock,left,running,done,startPause,reset,error}=useFocusTimer();
@@ -57,7 +57,7 @@ export function MemoEditor({ id, row, onRemoveDraft }: { id: string; row?: Row; 
 }
 /** The floating shortcut uses the same memo records and autosave editor as
  * the full notes page, but never navigates away from the dashboard. */
-function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose}:{rows:Row[];drafts:string[];onAdd:()=>void;onRemoveDraft:(id:string)=>void;onClose:()=>void}){
+function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose,memoAppearance}:{rows:Row[];drafts:string[];onAdd:()=>void;onRemoveDraft:(id:string)=>void;onClose:()=>void;memoAppearance:ReturnType<typeof useFloatingMemoOpacity>}){
   const [query,setQuery]=useState(''),[focused,setFocused]=useState<string|null>(null);
   const saved=[...rows].sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
   const ids=[...drafts.filter(id=>!saved.some(row=>row.id===id)).reverse(),...saved.map(row=>row.id)];
@@ -70,6 +70,8 @@ function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose}:{rows:Row[];dra
         <button type="button" className="primary" onClick={add}><Plus/>新增備忘</button>
         <label className="search-capsule home-memo-popup-search"><Search/><input type="search" aria-label="搜尋備忘" placeholder="搜尋之前的備忘" value={query} onChange={event=>setQuery(event.target.value)}/></label>
       </div>
+      <label className="home-memo-opacity"><span>小球閒置不透明度 <strong>{memoAppearance.opacity}%</strong></span><input aria-label="小球閒置不透明度" aria-valuetext={memoAppearance.opacity+'%'} type="range" min={20} max={100} step={5} value={memoAppearance.opacity} onChange={event=>memoAppearance.change(Number(event.target.value))}/><small>操作時恢復 100%，停止操作 3 秒後淡化。</small></label>
+      <ErrorNotice error={memoAppearance.error}/>
       <div className="home-memo-popup-count"><span>我的備忘</span><span>{ids.filter(matching).length} 則</span></div>
       <div className="home-memo-popup-list">
         {ids.map(id=>{const row=saved.find(item=>item.id===id);return <div className="home-memo-entry" key={id} hidden={!matching(id)} onFocusCapture={()=>setFocused(id)} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget))setFocused(value=>value===id?null:value);}}>
@@ -85,6 +87,7 @@ function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose}:{rows:Row[];dra
 
 export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{today:string;navigate:(page:Page,date?:string)=>void;onPlan:(row?:Row,date?:string)=>void;onExpense:()=>void;enabled:ToolId[];onManage:()=>void}){
  const {state}=useData(),tools=useTools(),draftGuard=useDrafts(),[drafts,setDrafts]=useState<string[]>([]),[calendarDate,setCalendarDate]=useState(today),daily=addShoppingProgress(stats(state.tables,today,today),tools.records,today,today);
+ const memoAppearance=useFloatingMemoOpacity();
  const [memoOpen,setMemoOpen]=useState(false),[memoHeight,setMemoHeight]=useState(0);
  const memoPanelRef=useRef<HTMLDivElement>(null),memoTransition=useRef(false);
  const addMemo=()=>setDrafts(list=>[...list,crypto.randomUUID()]);
@@ -107,6 +110,7 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
  const rows=state.tables.plans.filter(r=>r.date===calendarDate),selectedDaily=addShoppingProgress(stats(state.tables,calendarDate,calendarDate),tools.records,calendarDate,calendarDate),memoIds=[...state.tables.memos.map(r=>r.id),...drafts.filter(id=>!state.tables.memos.some(r=>r.id===id))];
  const values:Partial<Record<ToolId,string>>={plans:daily.completed+' / '+daily.plans+' 項',expenses:money(daily.expense),diary:daily.diaryWritten?'已寫日記':'尚未寫日記',fitness:daily.workoutDays?'已完成打卡':'尚未打卡',games:duration(daily.gameMinutes),notes:state.tables.memos.length+' 則'};
  const widgets=useHomeWidgets(),[editing,setEditing]=useState(false),[adding,setAdding]=useState(false),[widgetBusy,setWidgetBusy]=useState(false),[widgetError,setWidgetError]=useState('');
+ const [widgetDrag,setWidgetDrag]=useState<WidgetDrag|null>(null);
  const allDays=enabled.includes('countdown')?tools.records.filter(row=>row.tool==='countdown').sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id)):[];
  const pinnedDays=allDays.filter(row=>row.fields.showOnHome===true);
  const dayId=(row:ToolRecord)=>'day:'+row.id,toolId=(id:ToolId)=>'tool:'+id;
@@ -117,17 +121,19 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
    catch(e){setWidgetError('無法更新重要日子的首頁顯示：'+(e as Error).message);}
    finally{setWidgetBusy(false);}
  }
- const dayItems:HomeWidget[]=widgets.ordered('days',pinnedDays.map(row=>({id:dayId(row),title:fieldText(row,'title'),size:widgets.size(dayId(row)),content:<ImportantDayHomeCard row={row} today={today} onOpen={()=>navigate('countdown')}/>,onRemove:()=>void pinDay(row,false),onResize:size=>widgets.resize(dayId(row),size)})));
- const toolItems:HomeWidget[]=widgets.ordered('tools',enabled.filter(id=>!widgets.hidden(toolId(id))).map(id=>{
+ const dayItems:HomeWidget[]=pinnedDays.map(row=>({id:dayId(row),title:fieldText(row,'title'),size:widgets.size(dayId(row)),content:<ImportantDayHomeCard row={row} today={today} onOpen={()=>navigate('countdown')}/>,onRemove:()=>void pinDay(row,false),onResize:size=>widgets.resize(dayId(row),size)}));
+ const toolItems:HomeWidget[]=enabled.filter(id=>!widgets.hidden(toolId(id))).map(id=>{
    const t=toolCatalog.find(t=>t.id===id)!,Icon=t.icon;
    return {id:toolId(id),title:t.title,size:widgets.size(toolId(id)),content:id==='focus'?<FocusHomeWidget wide={widgets.size(toolId(id))==='wide'} onOpen={()=>navigate('focus')}/>:<GlassCard as="button" className="summary-card" onClick={()=>navigate(id,id==='plans'?calendarDate:undefined)}><div className="summary-top"><span className="summary-icon"><Icon/></span><ArrowUpRight/></div><div className="stat-label">{t.title}</div><div className="stat-value">{values[id]??(tools.records.filter(r=>r.tool===id).length+' 筆')}</div><p>{t.description}</p></GlassCard>,onRemove:()=>widgets.hide(toolId(id)),onResize:size=>widgets.resize(toolId(id),size)};
- }));
+ });
+ const allWidgets=[...dayItems,...toolItems],topWidgets=widgets.ordered('top',allWidgets),bottomWidgets=widgets.ordered('bottom',allWidgets);
+ const moveWidget=(from:string,group:WidgetGroup,to?:string)=>widgets.move(group,(group==='top'?topWidgets:bottomWidgets).map(item=>item.id),from,to);
  const addOptions:AddWidgetOption[]=[
    ...allDays.filter(row=>row.fields.showOnHome!==true).map(row=>({id:dayId(row),title:fieldText(row,'title'),description:fieldText(row,'date'),icon:<Hourglass/>,onAdd:(size:WidgetSize)=>pinDay(row,true,size)})),
    ...tools.layout.filter(item=>!item.enabled||widgets.hidden(toolId(item.id))).map(item=>{const id=item.id,t=toolCatalog.find(t=>t.id===id)!,Icon=t.icon;return {id:toolId(id),title:t.title,description:item.enabled?t.description:'加入後將同時啟用此工具 · '+t.description,icon:<Icon/>,onAdd:(size:WidgetSize)=>{if(!item.enabled)tools.changeLayout(tools.layout.map(option=>option.id===id?{...option,enabled:true}:option));widgets.show(toolId(id),size);setAdding(false);}};})
  ];
  const beginEdit=()=>{setEditing(true);setWidgetError('');};
- return <><div className={'home-date-weather-group'+(dayItems.length?' has-important-days':'')}><DateWeatherCard today={today}/><HomeWidgetGrid items={dayItems} label="首頁重要日子" editing={editing} onEdit={beginEdit} onMove={(from,to)=>widgets.move('days',dayItems.map(item=>item.id),from,to)} busy={widgetBusy}/></div><PageHeading title="首頁總覽" subtitle="今天，也照自己的步調。">{enabled.includes('expenses')&&<button onClick={onExpense}><Wallet/>記一筆開銷</button>}{enabled.includes('plans')&&<button className="primary" onClick={()=>onPlan(undefined,calendarDate)}><Plus/>新增計劃</button>}<button className="home-edit-trigger" type="button" onClick={()=>editing?setEditing(false):beginEdit()}><Pencil/>{editing?'完成編輯':'編輯首頁'}</button></PageHeading>
+ return <><div className={'home-date-weather-group'+(topWidgets.length||editing?' has-important-days':'')}><DateWeatherCard today={today}/>{editing&&<h2 className="home-widget-zone-title">上方小工具</h2>}<HomeWidgetGrid items={topWidgets} label="首頁上方小工具" group="top" editing={editing} onEdit={beginEdit} onMove={moveWidget} drag={widgetDrag} onDragChange={setWidgetDrag} busy={widgetBusy}/></div><PageHeading title="首頁總覽" subtitle="今天，也照自己的步調。">{enabled.includes('expenses')&&<button onClick={onExpense}><Wallet/>記一筆開銷</button>}{enabled.includes('plans')&&<button className="primary" onClick={()=>onPlan(undefined,calendarDate)}><Plus/>新增計劃</button>}<button className="home-edit-trigger" type="button" onClick={()=>editing?setEditing(false):beginEdit()}><Pencil/>{editing?'完成編輯':'編輯首頁'}</button></PageHeading>
  <ErrorNotice error={widgets.error||widgetError}/>
  <GlassCard className="welcome-banner home-welcome-compact"><div><span className="welcome-kicker">A LITTLE SPACE FOR YOUR EVERYDAY</span><h2>{state.settings.display_name?state.settings.display_name+'，':''}把日子，過成喜歡的樣子。</h2><p>整理工作，記錄生活。把注意力留給重要的事。</p></div></GlassCard>
  {enabled.includes('plans')&&<GlassCard className="panel home-planning-calendar"><div className="panel-head home-calendar-heading"><h2><CalendarCheck2/>今日規劃</h2><button type="button" className="text-button" onClick={()=>navigate('plans',calendarDate)}>查看全部 <ArrowUpRight/></button></div>
@@ -136,10 +142,10 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
  {rows.length?<PlanSections rows={rows} onEdit={row=>onPlan(row,calendarDate)} onAdd={()=>onPlan(undefined,calendarDate)}/>:<p className="subtle calendar-empty">這天還沒有待辦計劃。</p>}
  <ShoppingAgenda date={calendarDate} compact/><CalendarEvents today={today} date={calendarDate}/></div></GlassCard>}
  <div className="section-heading"><h2>我的工具</h2><button className="text-button" onClick={onManage}>管理工具 <ArrowUpRight/></button></div>
- <HomeWidgetGrid items={toolItems} label="首頁我的工具" editing={editing} onEdit={beginEdit} onMove={(from,to)=>widgets.move('tools',toolItems.map(item=>item.id),from,to)} busy={widgetBusy}/>
- {!toolItems.length&&<GlassCard><Empty title="建立自己的工具空間" text="新增想放在首頁的小工具，不會影響其他頁面。" action="新增小工具" onAction={()=>{beginEdit();setAdding(true);}}/></GlassCard>}
+ <HomeWidgetGrid items={bottomWidgets} label="首頁下方小工具" group="bottom" editing={editing} onEdit={beginEdit} onMove={moveWidget} drag={widgetDrag} onDragChange={setWidgetDrag} busy={widgetBusy}/>
+ {!allWidgets.length&&!editing&&<GlassCard><Empty title="建立自己的工具空間" text="新增想放在首頁的小工具，不會影響其他頁面。" action="新增小工具" onAction={()=>{beginEdit();setAdding(true);}}/></GlassCard>}
   {enabled.includes('notes')&&<div className="home-quick-memo-holder" ref={memoPanelRef} style={memoOpen&&memoHeight?{minHeight:memoHeight}:undefined}><GlassCard className="panel memo-panel section-gap"><div className="panel-head"><div><h2><StickyNote/>快速備忘</h2><div className="panel-note">靈感與小事，隨手記在這裡。</div></div><button className="icon-button" aria-label="新增備忘" onClick={addMemo}><Plus/></button></div>{!memoOpen&&(memoIds.length?memoIds.map(id=><MemoEditor key={id} id={id} row={state.tables.memos.find(r=>r.id===id)} onRemoveDraft={()=>removeMemoDraft(id)}/>):<Empty title="給思緒一個暫放的地方" text="備忘會一直保留，直到你將它刪除。" action="寫一則備忘" onAction={addMemo}/>)}</GlassCard></div>}
- {enabled.includes('notes')&&!editing&&<FloatingMemoButton onOpen={()=>void openMemo()}/>}
- {enabled.includes('notes')&&memoOpen&&<HomeMemoPopup rows={state.tables.memos} drafts={drafts} onAdd={addMemo} onRemoveDraft={removeMemoDraft} onClose={()=>void closeMemo()}/>}
- {editing&&<HomeWidgetEditBar onAdd={()=>setAdding(true)} onDone={()=>{setAdding(false);setEditing(false);}}/>}{adding&&<AddHomeWidgetDialog options={addOptions} onClose={()=>setAdding(false)} busy={widgetBusy} error={widgetError} onManage={()=>{setAdding(false);onManage();}} onDays={enabled.includes('countdown')?()=>{setAdding(false);navigate('countdown');}:undefined}/>}</>;
+ {enabled.includes('notes')&&<FloatingMemoButton onOpen={()=>void openMemo()} opacity={memoAppearance.opacity} open={memoOpen}/>}
+ {enabled.includes('notes')&&memoOpen&&<HomeMemoPopup rows={state.tables.memos} drafts={drafts} onAdd={addMemo} onRemoveDraft={removeMemoDraft} onClose={()=>void closeMemo()} memoAppearance={memoAppearance}/>}
+ {editing&&<HomeWidgetEditBar onAdd={()=>setAdding(true)} onDone={()=>{setAdding(false);setWidgetDrag(null);setEditing(false);}}/>}{adding&&<AddHomeWidgetDialog options={addOptions} onClose={()=>setAdding(false)} busy={widgetBusy} error={widgetError} onManage={()=>{setAdding(false);onManage();}} onDays={enabled.includes('countdown')?()=>{setAdding(false);navigate('countdown');}:undefined}/>}</>;
 }

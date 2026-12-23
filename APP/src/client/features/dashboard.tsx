@@ -1,6 +1,6 @@
 import { GlassCard } from '../design/components';
 import { useState } from 'react';
-import { Plus, ArrowUpRight, CalendarCheck2, StickyNote, Wallet, NotebookPen, Dumbbell, Gamepad2, Trash2, Hourglass, Pencil } from 'lucide-react';
+import { Play, Pause, RotateCcw, Plus, ArrowUpRight, CalendarCheck2, StickyNote, Wallet, NotebookPen, Dumbbell, Gamepad2, Trash2, Hourglass, Pencil } from 'lucide-react';
 import { useData } from '../data/context';
 import { Empty, ErrorNotice, SaveControls, PageHeading, useAsk } from '../components/common';
 import { useAutoRecord } from '../components/useAutoRecord';
@@ -13,6 +13,42 @@ import {toolCatalog,type ToolId} from '../tools/catalog';
 import {fieldText,useTools,type ToolRecord} from '../tools/workspace';
 import {ImportantDayHomeCard} from '../tools/ImportantDays';
 import {AddHomeWidgetDialog,HomeWidgetEditBar,HomeWidgetGrid,useHomeWidgets,type HomeWidget,type AddWidgetOption,type WidgetSize} from './HomeWidgets';
+import {useFocusTimer} from '../tools/FocusTimerProvider';
+
+function FocusHomeWidget({wide,onOpen}:{wide:boolean;onOpen:()=>void}){
+  const {clock,left,running,done,startPause,reset,error}=useFocusTimer();
+  const {ready}=useTools();
+  const parts=[Math.floor(left/60)%60,left%60];
+  if(clock.durationSeconds>=3600)parts.unshift(Math.floor(left/3600));
+  const display=parts.map(value=>String(value).padStart(2,'0')).join(':');
+  const action=running?'暫停':left<clock.durationSeconds?'繼續':'開始';
+  const title=clock.mode==='break'?'休息計時':'專注計時';
+  const label=clock.durationSeconds===0?'設定時間':done?'再開始':action;
+  return <GlassCard className="home-focus" style={{
+    display:'flex',flexDirection:wide?'row':'column',flexWrap:wide?'wrap':'nowrap',alignItems:'center',justifyContent:'space-evenly',
+    gap:'.35rem',padding:'.6rem',aspectRatio:wide?'2.17':'1.08',minHeight:'8rem',containerType:'inline-size'
+  }}>
+    <button type="button" onClick={onOpen} aria-label="開啟專注計時與設定" style={{
+      display:'grid',justifyItems:'center',gap:'.25rem',background:'none',border:0,boxShadow:'none',
+      color:'inherit',padding:0,minWidth:0,width:wide?'55%':'100%',height:'auto'
+    }}>
+      <span style={{display:'flex',alignItems:'center',gap:'.25rem',fontSize:'.85rem'}}>{title}<ArrowUpRight size={15}/></span>
+      <strong role="timer" style={{fontVariantNumeric:'tabular-nums',fontSize:parts.length===3?
+        (wide?'min(10cqi,2rem)':'min(18cqi,1.65rem)'):(wide?'min(15cqi,2.4rem)':'min(26cqi,2rem)'),lineHeight:1.15}}>{display}</strong>
+    </button>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:'.25rem'}}>
+      <button type="button" className="primary" aria-label={label+title}
+        disabled={!ready||(left<=0&&clock.durationSeconds>0)} onClick={clock.durationSeconds===0?onOpen:startPause}
+        style={{minHeight:44,minWidth:44,padding:'0 .25rem',gap:'.2rem',fontSize:'.8rem'}}>
+        {clock.durationSeconds>0&&(running?<Pause size={16}/>:<Play size={16}/>)}{label}
+      </button>
+      <button type="button" className="icon-button" aria-label={'重設'+title} onClick={reset}
+        style={{width:44,height:44,padding:0}}><RotateCcw size={17}/></button>
+    </div>
+    {error&&<small role="alert" style={{width:'100%',overflowWrap:'anywhere'}}>{error}</small>}
+  </GlassCard>;
+}
+
 export function MemoEditor({ id, row, onRemoveDraft }: { id: string; row?: Row; onRemoveDraft: () => void }) {
   const { saver, rowRef } = useAutoRecord('memos', id, { content: row ? str(row, 'content') : '' }, row), data = useData(), ask = useAsk(), [error, setError] = useState('');
   async function remove() { if (!await ask({ title: '刪除這則備忘？', message: '備忘內容將被移除。', confirm: '刪除', danger: true })) return; saver.dispose(); try { if (saver.running) await saver.running.catch(()=>undefined); if (rowRef.current) await data.remove('memos', rowRef.current); saver.discard(); onRemoveDraft(); } catch(e) { setError((e as Error).message); } finally { saver.disposed=false; } }
@@ -36,7 +72,7 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
  const dayItems:HomeWidget[]=widgets.ordered('days',pinnedDays.map(row=>({id:dayId(row),title:fieldText(row,'title'),size:widgets.size(dayId(row)),content:<ImportantDayHomeCard row={row} today={today} onOpen={()=>navigate('countdown')}/>,onRemove:()=>void pinDay(row,false),onResize:size=>widgets.resize(dayId(row),size)})));
  const toolItems:HomeWidget[]=widgets.ordered('tools',enabled.filter(id=>!widgets.hidden(toolId(id))).map(id=>{
    const t=toolCatalog.find(t=>t.id===id)!,Icon=t.icon;
-   return {id:toolId(id),title:t.title,size:widgets.size(toolId(id)),content:<GlassCard as="button" className="summary-card" onClick={()=>navigate(id,id==='plans'?calendarDate:undefined)}><div className="summary-top"><span className="summary-icon"><Icon/></span><ArrowUpRight/></div><div className="stat-label">{t.title}</div><div className="stat-value">{values[id]??(tools.records.filter(r=>r.tool===id).length+' 筆')}</div><p>{t.description}</p></GlassCard>,onRemove:()=>widgets.hide(toolId(id)),onResize:size=>widgets.resize(toolId(id),size)};
+   return {id:toolId(id),title:t.title,size:widgets.size(toolId(id)),content:id==='focus'?<FocusHomeWidget wide={widgets.size(toolId(id))==='wide'} onOpen={()=>navigate('focus')}/>:<GlassCard as="button" className="summary-card" onClick={()=>navigate(id,id==='plans'?calendarDate:undefined)}><div className="summary-top"><span className="summary-icon"><Icon/></span><ArrowUpRight/></div><div className="stat-label">{t.title}</div><div className="stat-value">{values[id]??(tools.records.filter(r=>r.tool===id).length+' 筆')}</div><p>{t.description}</p></GlassCard>,onRemove:()=>widgets.hide(toolId(id)),onResize:size=>widgets.resize(toolId(id),size)};
  }));
  const addOptions:AddWidgetOption[]=[
    ...allDays.filter(row=>row.fields.showOnHome!==true).map(row=>({id:dayId(row),title:fieldText(row,'title'),description:fieldText(row,'date'),icon:<Hourglass/>,onAdd:(size:WidgetSize)=>pinDay(row,true,size)})),

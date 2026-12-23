@@ -4,7 +4,7 @@ import { NotebookPen, Trash2, Feather, Mic, Square, Sparkles, Play, Download, Sh
 import { useData } from '../data/context';
 import { useAutoRecord } from '../components/useAutoRecord';
 import { DateNav, PageHeading, SaveControls, ErrorNotice, useAsk, FormInput, Modal } from '../components/common';
-import {useVoiceRecorder,recordingAsWav,base64Audio,checkRecording,getVoiceAudioMode,setVoiceAudioMode} from './VoiceRecorder';
+import {useVoiceRecorder,recordingAsWav,base64Audio,checkRecording,getVoiceAudioMode,setVoiceAudioMode,iosStandalone} from './VoiceRecorder';
 import { moods, str, type Row } from '../../shared/domain';
 type SpeechSession = {
   lang:string; continuous:boolean; interimResults:boolean;
@@ -111,7 +111,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
   const [step,setStep]=useState('');
   const fileInput=useRef<HTMLInputElement>(null);
   const configured=method==='gemini'?!!key.trim():method==='openai'?!!endpoint.trim()&&!!token.trim():false;
-  const recorder=useVoiceRecorder(),[mode,setMode]=useState<'record'|'recognize'>(iosDevice||!Speech?'record':'recognize');
+  const recorder=useVoiceRecorder(),[mode,setMode]=useState<'record'|'recognize'|'dictate'>(iosStandalone?'dictate':iosDevice||!Speech?'record':'recognize');
   const [audioUrl,setAudioUrl]=useState<string|null>(null),[wavUrl,setWavUrl]=useState<string|null>(null),[wavBlob,setWavBlob]=useState<Blob|null>(null);
   const [audioCheck,setAudioCheck]=useState<'checking'|'signal'|'quiet'|'failed'|null>(null);
   const audioPlayer=useRef<HTMLAudioElement>(null),previousPlaybackMode=useRef<string|undefined>(undefined);
@@ -197,7 +197,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
       function timeout(message:string,delay:number){
         window.clearTimeout(startTimer.current);
         startTimer.current=window.setTimeout(()=>{
-          if(active.current===session&&!heardSpeech){cancel();setState('idle');setNotice(message+' 可改用錄音轉文字或鍵盤聽寫。');}
+          if(active.current===session&&!heardSpeech){cancel();setState('idle');setNotice(message+(iosStandalone?' 主畫面語音服務未回應，請改用 iPhone 原生聽寫。':' 可改用錄音轉文字或鍵盤聽寫。'));if(iosStandalone)setMode('dictate');}
         },delay);
       }
       session.onstart=()=>{
@@ -205,7 +205,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
         setState('listening');
         timeout('辨識服務沒有回傳文字。',20000);
       };
-      session.lang='zh-TW';session.continuous=true;session.interimResults=true;
+      session.lang='zh-TW';session.continuous=!iosStandalone;session.interimResults=true;
       session.onresult=event=>{
         if(active.current!==session)return;
         const heard=Array.from(event.results,part=>part[0].transcript).join('').trim();
@@ -218,7 +218,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
       session.onend=()=>{
         if(active.current!==session)return;
         if(!failed){
-          if(!heardSpeech)setNotice('沒有收到文字，請確認麥克風權限，或點口述稿用鍵盤聽寫。');
+          if(!heardSpeech){setNotice('沒有收到文字，請確認麥克風權限，或使用 iPhone 原生聽寫。');if(iosStandalone)setMode('dictate');}
           else if(stopTimer.current===undefined)setNotice('這段辨識已結束。按「繼續說」就能接著講。');
         }
         window.clearTimeout(stopTimer.current);stopTimer.current=undefined;window.clearTimeout(startTimer.current);startTimer.current=undefined;active.current=null;setState('idle');
@@ -232,11 +232,11 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
           'audio-capture':'找不到可用的麥克風。',network:'語音辨識服務無法連線。'
         };
         setNotice((messages[event.error]||'語音辨識中斷。')+' 也能用鍵盤的麥克風聽寫。');
-        cancel();setState('idle');
+        cancel();setState('idle');if(iosStandalone)setMode('dictate');
       };
       stopTimer.current=undefined;active.current=session;setState('starting');timeout('語音辨識沒有啟動。',10000);session.start();
     }catch{
-      cancel();setState('idle');setNotice('無法啟動麥克風，請點口述稿，用鍵盤的麥克風聽寫。');
+      cancel();setState('idle');if(iosStandalone)setMode('dictate');setNotice('無法啟動麥克風，請點口述稿，用鍵盤的麥克風聽寫。');
     }
   }
   function useKeyboard(){
@@ -374,22 +374,24 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
             <button type="button" disabled={busy} onClick={()=>void pasteAIResult()}>貼回捷徑結果</button>
           </>}
         </div>}
-        {iosDevice&&<small className="subtle">如果網頁麥克風尚未獲授權，請使用 iPhone 捷徑、鍵盤聽寫，或匯入語音備忘錄。</small>}
-        <div className="voice-mode-selector" role="group" aria-label="語音輸入模式">
-          <button type="button" aria-pressed={mode==='record'} disabled={busy||!!recorder.clip||!recorder.supported} onClick={()=>{setMode('record');setNotice('');}}>錄音轉文字</button>
-          <button type="button" aria-pressed={mode==='recognize'} disabled={busy||!!recorder.clip||!Speech} onClick={()=>{setMode('recognize');setNotice('');}}>即時辨識</button>
+        {iosStandalone?<small className="subtle">主畫面 APP 模式：優先使用 iPhone 原生聽寫，文字直接寫入下方口述稿；也可嘗試網頁錄音或即時辨識。不需離開 APP。</small>:iosDevice&&<small className="subtle">如果網頁麥克風尚未獲授權，請使用 iPhone 捷徑、鍵盤聽寫，或匯入語音備忘錄。</small>}
+        <div className="voice-mode-selector" style={iosStandalone?{gridTemplateColumns:"repeat(3,minmax(0,1fr))"}:undefined} role="group" aria-label="語音輸入模式">
+          <button type="button" aria-pressed={mode==='record'} disabled={busy||!!recorder.clip||!recorder.supported} onClick={()=>{recorder.clear();setMode('record');setNotice('');}}>錄音轉文字</button>
+          <button type="button" aria-pressed={mode==='recognize'} disabled={busy||!!recorder.clip||!Speech} onClick={()=>{recorder.clear();setMode('recognize');setNotice('');}}>即時辨識</button>
+          {iosStandalone&&<button type="button" aria-pressed={mode==='dictate'} disabled={busy||!!recorder.clip} onClick={()=>{recorder.clear();setMode('dictate');setNotice('');}}>原生聽寫</button>}
         </div>
-        {mode==='record'&&recorder.supported?<><button type="button" className="primary" disabled={state!=='idle'||recorder.phase==='stopping'||!!recorder.clip||preview!==null} onClick={()=>{
+        {mode==='dictate'?<><button type="button" className="primary" disabled={busy||preview!==null||!!recorder.clip} onClick={useKeyboard}><Mic/>開始說話（iPhone 聽寫）</button><small className="subtle">開啟鍵盤後，點一下鍵盤右下角的麥克風即可開始；說完按鍵盤的聽寫停止鍵。</small></>:mode==='record'&&recorder.supported?<><button type="button" className="primary" disabled={state!=='idle'||recorder.phase==='stopping'||!!recorder.clip||preview!==null} onClick={()=>{
           if(captureBusy)recorder.stop();else{setNotice('');autoPending.current=auto&&configured;void recorder.start();}
         }}><span aria-hidden="true">{recorder.phase==='recording'?<Square/>:<Mic/>}</span>{recorder.phase==='requesting'?'等待麥克風權限，點此取消':recorder.phase==='recording'?'停止錄音 · '+Math.floor(recorder.seconds/60)+':'+String(recorder.seconds%60).padStart(2,'0'):recorder.phase==='stopping'?'正在完成錄音…':recorder.clip?'錄音已完成':'開始錄音'}</button>
         <small className="subtle">{recorder.phase==='recording'?'正在錄音，可以開始說話。每段最多 3 分鐘。':'按下開始並允許麥克風，看到計時後再說話。若已設定 AI，停止後可直接整理。'}</small></>:mode==='recognize'&&Speech?<><button type="button" className="primary" disabled={captureBusy||(state!=='idle'&&!listening&&!starting)||preview!==null||!!recorder.clip} onClick={starting?()=>{cancel();setState('idle');setNotice('已取消啟動，可以試試錄音或鍵盤聽寫。');}:listening?stop:start}>
           {listening?<Square/>:<Mic/>}{starting?'啟動中，點此取消':listening?'正在聽，點此停止':state==='stopping'?'正在停止…':draft?'繼續說':'開始說話'}
         </button><small className="subtle">等顯示「正在聽」再開始說。語音可能由瀏覽器的辨識服務處理。</small></>:<small className="subtle">這個瀏覽器無法直接錄音或辨識，請使用鍵盤聽寫。</small>}
-        {recorder.phase==='recording'&&<div className="voice-live-meter" role="status"><span>麥克風音量</span><meter min={0} max={1} value={recorder.level} aria-label="目前麥克風音量"/><small>{recorder.inputStatus||'音量有變化代表收到麥克風訊號。'}</small></div>}
+        {recorder.phase==='recording'&&recorder.engine!=='native'&&<div className="voice-live-meter" role="status"><span>麥克風音量</span><meter min={0} max={1} value={recorder.level} aria-label="目前麥克風音量"/><small>{recorder.inputStatus||'音量有變化代表收到麥克風訊號。'}</small></div>}
+        {recorder.phase==='recording'&&recorder.engine==='native'&&<small role="status">{recorder.inputStatus||'主畫面相容錄音中，停止後檢查音訊。'}</small>}
         {recorder.phase==='requesting'&&<small role="status">請留意 iPhone 麥克風授權提示；若一直未跳出，請用原生捷徑。</small>}
         {!busy&&!recorder.clip&&preview===null&&<><input type="file" accept="audio/*,.m4a,.mp3,.wav,.mp4,.webm,.ogg,.flac" ref={fileInput} hidden onChange={e=>{const f=e.target.files?.[0];if(f){autoPending.current=false;recorder.importFile(f);}e.target.value='';}}/><button type="button" onClick={()=>fileInput.current?.click()}>匯入錄音／語音備忘錄</button></>}
-        <button type="button" className="voice-keyboard-button" disabled={captureBusy||state==='writing'||preview!==null} onClick={useKeyboard}><Mic/>鍵盤聽寫（免金鑰）</button>
-        {recorder.error&&<div role="status" className="error-notice">{recorder.error}{iosDevice&&<small style={{display:'block',marginTop:6}}>請用 Safari 開啟同一網址，從頁面選單的「網站設定」檢查麥克風是否允許；如果仍然不行，使用上方原生 ChatGPT 捷徑。</small>}</div>}
+        {mode!=='dictate'&&<button type="button" className="voice-keyboard-button" disabled={captureBusy||state==='writing'||preview!==null} onClick={useKeyboard}><Mic/>鍵盤聽寫（免金鑰）</button>}
+        {recorder.error&&<div role="status" className="error-notice">{recorder.error}{iosStandalone?<small style={{display:'block',marginTop:6}}>若另一種錄音引擎仍無法取得聲音，請選「原生聽寫」，或使用上方 ChatGPT 捷徑。</small>:iosDevice&&<small style={{display:'block',marginTop:6}}>請用 Safari 開啟同一網址，從頁面選單的「網站設定」檢查麥克風是否允許；如果仍然不行，使用上方原生 ChatGPT 捷徑。</small>}</div>}
         {recorder.clip&&<div className="voice-recorded-clip"><strong>錄音已完成{recorder.clip.seconds?' · '+recorder.clip.seconds+' 秒':' · 匯入音檔'}</strong>
           {audioCheck==='checking'&&<small role="status" className="subtle">正在檢查錄音及準備相容播放格式…</small>}
           {audioCheck==='quiet'&&<small role="status" className="error-notice">錄音檔已有資料，但音量極低。可能沒有錄到聲音，請確認麥克風並靠近手機重錄。</small>}
@@ -405,6 +407,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
             <a className="text-button" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">開啟 ChatGPT ↗</a>
           </>}
           <small className="subtle">錄音只暫存在此日記頁面，離開日期前請先轉文字或下載。選擇自動整理時，停止錄音將傳給選定的 AI 服務。</small>
+          {iosStandalone&&<button type="button" disabled={busy} onClick={()=>{recorder.tryAlternate();setNotice('已切換錄音引擎，請按開始錄音重試。');}}>切換錄音引擎並重錄</button>}
           <button type="button" disabled={busy} onClick={()=>{recorder.clear();setNotice('');}}>清除這段錄音</button>
         </div>}
         <label className="field">口述稿

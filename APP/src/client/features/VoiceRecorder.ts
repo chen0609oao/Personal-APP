@@ -2,8 +2,9 @@ import {useEffect,useRef,useState} from 'react';
 
 type Phase='idle'|'requesting'|'recording'|'stopping';
 type Clip={blob:Blob;seconds:number};
-type Capture={stream?:MediaStream;recorder?:MediaRecorder;chunks:Blob[];started:number;timer?:number;ticker?:number;previousMode?:string;context?:AudioContext;source?:MediaStreamAudioSourceNode;processor?:ScriptProcessorNode;gain?:GainNode;pcm?:Float32Array[];frames?:number;peak?:number};
+type Capture={stream?:MediaStream;recorder?:MediaRecorder;chunks:Blob[];started:number;timer?:number;ticker?:number;previousMode?:string;context?:AudioContext;source?:MediaStreamAudioSourceNode;processor?:ScriptProcessorNode;gain?:GainNode;pcm?:Float32Array[];frames?:number;peak?:number;strategy?:'native'|'pcm'};
 const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+export const iosStandalone=appleMobile&&((navigator as Navigator&{standalone?:boolean}).standalone===true||window.matchMedia('(display-mode: standalone)').matches);
 function audioSession(){return (navigator as unknown as {audioSession?:{type:string}}).audioSession;}
 export function getVoiceAudioMode(){return audioSession()?.type;}
 /** Safari can keep its speech/receiver volume profile after mic capture. */
@@ -27,7 +28,7 @@ function recordingError(error:unknown){
 }
 export function useVoiceRecorder(){
   const [phase,setPhase]=useState<Phase>('idle'),[seconds,setSeconds]=useState(0),[clip,setClip]=useState<Clip|null>(null),[error,setError]=useState(''),[level,setLevel]=useState(0),[inputStatus,setInputStatus]=useState('');
-  const capture=useRef<Capture|null>(null);
+  const capture=useRef<Capture|null>(null),preferPcm=useRef(false);
   const Ctx=window.AudioContext||(window as unknown as {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
   const supported=(typeof MediaRecorder==='function'||!!Ctx)&&typeof navigator.mediaDevices?.getUserMedia==='function';
   function abandon(c:Capture){
@@ -46,7 +47,10 @@ export function useVoiceRecorder(){
     }
     release(c);setPhase('idle');setLevel(0);setInputStatus('');
     if(blob.size){setClip({blob,seconds:length});setError(message);}
-    else setError(message||'這段錄音沒有收到音訊，請重新錄音或改用鍵盤聽寫。');
+    else {
+      if(iosStandalone)preferPcm.current=c.strategy!=='pcm';
+      setError(message||(iosStandalone?'主畫面 APP 這次沒有收到音訊。再按一次開始錄音，將切換另一種錄音引擎；也可使用 iPhone 原生聽寫。':'這段錄音沒有收到音訊，請重新錄音或改用鍵盤聽寫。'));
+    }
   }
   function stop(){
     const c=capture.current;if(!c)return;
@@ -60,15 +64,18 @@ export function useVoiceRecorder(){
   async function start(){
     if(!supported||capture.current||clip)return;
     setError('');setSeconds(0);setLevel(0);setInputStatus('');setPhase('requesting');
-    const c:Capture={chunks:[],started:0,previousMode:audioSession()?.type};capture.current=c;
+    // On iOS Home Screen, avoid competing capture pipelines. Retry with the other engine if the first produces no audio.
+    const strategy=iosStandalone?(Ctx&& (preferPcm.current||typeof MediaRecorder!=='function')?'pcm':'native'):undefined;
+    const c:Capture={chunks:[],started:0,previousMode:audioSession()?.type,strategy};capture.current=c;
     // Request the mic inside the real tap; don't change the audio session before permission.
     c.timer=window.setTimeout(()=>{
       if(capture.current===c){abandon(c);setPhase('idle');setError('尚未取得麥克風。請確認權限或改按鍵盤聽寫。');}
     },15000);
     try{
+      if(iosStandalone)setVoiceAudioMode('play-and-record');
       const pending=navigator.mediaDevices.getUserMedia({audio:true,video:false});
       // Unlock Web Audio while the click is still active, in parallel with the native permission request.
-      if(Ctx){try{c.context=new Ctx();void c.context.resume().catch(()=>undefined);}catch{/* MediaRecorder remains available */}}
+      if(Ctx&&strategy!=='native'){try{c.context=new Ctx();void c.context.resume().catch(()=>undefined);}catch{/* MediaRecorder remains available */}}
       const stream=await pending;
       if(capture.current!==c){stream.getTracks().forEach(track=>track.stop());return;}
       c.stream=stream;window.clearTimeout(c.timer);
@@ -85,7 +92,7 @@ export function useVoiceRecorder(){
       const formats=appleMobile?['audio/mp4','audio/webm;codecs=opus','audio/webm']:['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
       const mime=typeof MediaRecorder==='function'?formats.find(type=>MediaRecorder.isTypeSupported?.(type)):undefined;
       let recorder:MediaRecorder|undefined;
-      if(typeof MediaRecorder==='function'){try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}catch{try{recorder=new MediaRecorder(stream);}catch{/* PCM fallback */}}}
+      if(typeof MediaRecorder==='function'&&strategy!=='pcm'){try{recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);}catch{try{recorder=new MediaRecorder(stream);}catch{/* PCM fallback */}}}
       c.recorder=recorder;
       if(!recorder&&!c.processor)throw Error('No recording support');
       if(recorder){
@@ -100,7 +107,7 @@ export function useVoiceRecorder(){
       c.ticker=window.setInterval(()=>{if(capture.current===c)setSeconds(Math.min(maxSeconds,Math.floor((Date.now()-c.started)/1000)));},250);
       c.timer=window.setTimeout(()=>{if(capture.current===c)stop();},maxSeconds*1000);
     }catch(err){
-      if(capture.current===c){abandon(c);setPhase('idle');setError(recordingError(err));}
+      if(capture.current===c){if(iosStandalone)preferPcm.current=c.strategy!=='pcm';abandon(c);setPhase('idle');setError(recordingError(err));}
     }
   }
   useEffect(()=>{
@@ -108,7 +115,7 @@ export function useVoiceRecorder(){
     document.addEventListener('visibilitychange',visibility);
     return ()=>{document.removeEventListener('visibilitychange',visibility);if(capture.current)abandon(capture.current);};
   },[]);
-  return {supported,phase,seconds,clip,error,level,inputStatus,start,stop,importFile:(file:File)=>{if(capture.current)return;setError('');if(file.size>20*1024*1024){setError('音檔超過 20 MB，請選擇較短的錄音。');return;}if(!file.size||!(/audio\//.test(file.type)||/\.(wav|m4a|mp3|mp4|webm|ogg|flac)$/i.test(file.name))){setError('請選擇有效的音訊檔。');return;}setClip({blob:file,seconds:0});},clear:()=>{setClip(null);setError('');}};
+  return {supported,phase,seconds,clip,error,level,inputStatus,engine:capture.current?.strategy,start,stop,tryAlternate:()=>{if(iosStandalone)preferPcm.current=!preferPcm.current;setClip(null);setError('');},importFile:(file:File)=>{if(capture.current)return;setError('');if(file.size>20*1024*1024){setError('音檔超過 20 MB，請選擇較短的錄音。');return;}if(!file.size||!(/audio\//.test(file.type)||/\.(wav|m4a|mp3|mp4|webm|ogg|flac)$/i.test(file.name))){setError('請選擇有效的音訊檔。');return;}setClip({blob:file,seconds:0});},clear:()=>{setClip(null);setError('');}};
 }
 
 function pcmWav(chunks:Float32Array[],frames:number,rate:number):Blob{

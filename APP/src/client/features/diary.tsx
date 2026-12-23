@@ -8,6 +8,7 @@ import { moods, str, type Row } from '../../shared/domain';
 type SpeechSession = {
   lang:string; continuous:boolean; interimResults:boolean;
   start():void; stop():void; abort():void;
+  onstart:()=>void;
   onresult:(event:{results:ArrayLike<{isFinal:boolean;0:{transcript:string}}>})=>void;
   onerror:(event:{error:string})=>void;
   onend:()=>void;
@@ -42,12 +43,18 @@ async function polishDiary(text:string,key:string,signal:AbortSignal):Promise<st
 
 function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
   const [open,setOpen]=useState(false),[draft,setDraft]=useState(''),[preview,setPreview]=useState<string|null>(null);
-  const [state,setState]=useState<'idle'|'listening'|'stopping'|'writing'>('idle');
+  const [state,setState]=useState<'idle'|'starting'|'listening'|'stopping'|'writing'>('idle');
   const [key,setKey]=useState(''),[method,setMethod]=useState('gemini'),[notice,setNotice]=useState('');
   const active=useRef<SpeechSession|null>(null),request=useRef<AbortController|null>(null);
+  const transcript=useRef<HTMLTextAreaElement>(null);
+  const starting=state==='starting';
   const stopTimer=useRef<number|undefined>(undefined);
   const resultBox=useRef<HTMLTextAreaElement>(null);
   const listening=state==='listening',busy=state!=='idle';
+  useEffect(()=>{
+    const field=transcript.current;
+    if(field&&listening)field.scrollTop=field.scrollHeight;
+  },[draft,listening]);
   function cancel(){
     window.clearTimeout(stopTimer.current);
     const session=active.current;active.current=null;
@@ -78,18 +85,32 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
     try{
       const session=new Speech();
       const before=draft;
+      let heardSpeech=false,failed=false;
+      session.onstart=()=>{
+        if(active.current!==session||stopTimer.current!==undefined)return;
+        setState('listening');
+      };
       session.lang='zh-TW';session.continuous=true;session.interimResults=true;
       session.onresult=event=>{
         if(active.current!==session)return;
         const heard=Array.from(event.results,part=>part[0].transcript).join('').trim();
-        if(heard)setDraft(appendText(before,heard));
+        if(heard){
+          heardSpeech=true;
+          if(stopTimer.current===undefined)setState('listening');
+          setDraft(appendText(before,heard));
+        }
       };
       session.onend=()=>{
         if(active.current!==session)return;
-        window.clearTimeout(stopTimer.current);active.current=null;setState('idle');
+        if(!failed){
+          if(!heardSpeech)setNotice('沒有收到文字，請確認麥克風權限，或點口述稿用鍵盤聽寫。');
+          else if(stopTimer.current===undefined)setNotice('這段辨識已結束。按「繼續說」就能接著講。');
+        }
+        window.clearTimeout(stopTimer.current);stopTimer.current=undefined;active.current=null;setState('idle');
       };
       session.onerror=event=>{
         if(active.current!==session)return;
+        failed=true;
         const messages:Record<string,string>={
           'not-allowed':'麥克風或語音辨識未獲授權，請檢查瀏覽器權限。',
           'no-speech':'沒聽到聲音，請再說一次。',
@@ -98,7 +119,7 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
         setNotice((messages[event.error]||'語音辨識中斷。')+' 也能用鍵盤的麥克風聽寫。');
         session.onend();
       };
-      active.current=session;setState('listening');session.start();
+      stopTimer.current=undefined;active.current=session;setState('starting');session.start();
     }catch{
       cancel();setState('idle');setNotice('無法啟動麥克風，請點口述稿，用鍵盤的麥克風聽寫。');
     }
@@ -140,15 +161,16 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
     {open&&<Modal title="語音日記" onClose={close}>
       <div className="modal-body" style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gridAutoRows:'max-content',gap:12}}>
         <div className="subtle">{date} · 可以分幾次說，說完再選擇是否用 AI 整理。</div>
-        {Speech?<><button type="button" className="primary" disabled={busy&&!listening||preview!==null} onClick={listening?stop:start}>
-          {listening?<Square/>:<Mic/>}{listening?'正在聽，點此停止':state==='stopping'?'正在停止…':draft?'繼續說':'開始說話'}
-        </button><small className="subtle">語音辨識可能由瀏覽器傳送音訊至其服務商。APP 不儲存錄音。</small></>:<p>這個瀏覽器不支援直接辨識。請點下方口述稿，再按鍵盤的麥克風聽寫。</p>}
+        {Speech?<><button type="button" className="primary" disabled={(busy&&!listening&&!starting)||preview!==null} onClick={starting?()=>{cancel();setState('idle');}:listening?stop:start}>
+          {listening?<Square/>:<Mic/>}{starting?'啟動中，點此取消':listening?'正在聽，點此停止':state==='stopping'?'正在停止…':draft?'繼續說':'開始說話'}
+        </button><small className="subtle">等按鈕顯示「正在聽」再開始說。瀏覽器可能傳送音訊給語音辨識服務商。APP 不儲存錄音。</small></>:<p>這個瀏覽器不支援直接辨識。請點下方口述稿，再按鍵盤的麥克風聽寫。</p>}
         <label className="field">口述稿
-          <textarea rows={5} style={{minHeight:'7rem',lineHeight:1.65}} value={draft} readOnly={busy||preview!==null}
+          <textarea ref={transcript} rows={5} style={{minHeight:'7rem',lineHeight:1.65}} value={draft} readOnly={busy||preview!==null}
             placeholder="今天發生了什麼？也可以按 iPhone 鍵盤的麥克風直接說…"
             onChange={e=>{setDraft(e.target.value);setNotice('');}}/>
         </label>
-        {preview===null&&state!=='listening'&&state!=='stopping'&&<>
+        {notice&&<div role="status">{notice}</div>}
+        {preview===null&&!starting&&state!=='listening'&&state!=='stopping'&&<>
           <label className="field">整理方式
             <select value={method} disabled={busy} onChange={e=>{setKey('');setMethod(e.target.value);setNotice('');}}>
               <option value="gemini">Gemini · 直接整理</option>
@@ -167,7 +189,6 @@ function VoiceDiary({date,onApply}:{date:string;onApply:(text:string)=>void}){
             <button type="button" disabled={!draft.trim()} onClick={()=>showResult('')}>貼回 AI 回覆</button>
           </>}
         </>}
-        {notice&&<div role="status">{notice}</div>}
         {preview!==null&&<>
           <label className="field">日記預覽（可修改）
             <textarea ref={resultBox} rows={7} style={{minHeight:'10rem',lineHeight:1.65}} value={preview} placeholder="在這裡貼上整理後的日記" onChange={e=>setPreview(e.target.value)}/>

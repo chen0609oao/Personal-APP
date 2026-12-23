@@ -395,3 +395,33 @@
 .home-widget-picker-actions button{font-size:var(--type-caption)}
 @media(max-width:800px){.home-widget-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(.45rem,2vw,.8rem)}}
 @media(max-width:360px){.home-widget-controls button{min-width:1.95rem;height:2.15rem;min-height:2.15rem;padding:.2rem;font-size:.68rem}.home-widget-controls .home-widget-size span{display:none}.home-widget-edit-bar button{padding:.25rem .5rem}}
+
+/* Floating notes shortcut. The transparent zone never intercepts page touches;
+   only the actual button is draggable, and the header / navigation are reserved. */
+.floating-memo-zone{
+  --floating-memo-size:3.5rem;
+  position:fixed;z-index:calc(var(--header-depth) + 2);
+  top:calc(var(--topbar-height) + var(--space-2));
+  right:max(var(--space-3),calc(env(safe-area-inset-right) + var(--space-2)));
+  bottom:calc(env(safe-area-inset-bottom) + var(--toolbar-bottom) + var(--toolbar-button) + var(--space-5));
+  left:max(var(--space-3),calc(env(safe-area-inset-left) + var(--space-2)));
+  pointer-events:none;
+}
+.floating-memo-rail{position:absolute;inset:calc(var(--floating-memo-size) / 2);pointer-events:none}
+.floating-memo-button{
+  position:absolute;pointer-events:auto;touch-action:none;
+  width:var(--floating-memo-size);height:var(--floating-memo-size);
+  min-width:var(--floating-memo-size);min-height:var(--floating-memo-size);
+  border-radius:50%;padding:0;transform:translate(-50%,-50%);
+  background:linear-gradient(var(--glass-sheen),transparent),var(--glass-solid);
+  color:var(--text-primary);border:var(--border-width) solid var(--glass-highlight);
+  box-shadow:var(--highlight-inset),0 4px 14px rgb(0 0 0 / .23);
+  backdrop-filter:blur(var(--glass-blur));-webkit-backdrop-filter:blur(var(--glass-blur));
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+  cursor:grab;transition:background var(--motion-fast),box-shadow var(--motion-fast);
+}
+.floating-memo-button svg{width:1.45rem;height:1.45rem}
+.floating-memo-button:hover{background:var(--glass-solid);border-color:var(--focus-color)}
+.floating-memo-button:active,.floating-memo-button[data-dragging=true]{transform:translate(-50%,-50%);cursor:grabbing;box-shadow:var(--highlight-inset),0 7px 18px rgb(0 0 0 / .3)}
+@media(max-width:600px){.floating-memo-zone{--floating-memo-size:3.25rem;right:max(.5rem,env(safe-area-inset-right));left:max(.5rem,env(safe-area-inset-left))}}
+@media(max-height:360px){.floating-memo-zone{top:var(--space-2);bottom:calc(env(safe-area-inset-bottom) + var(--toolbar-bottom) + var(--toolbar-button) + var(--space-2))}}

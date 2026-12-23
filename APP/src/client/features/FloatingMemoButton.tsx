@@ -28,10 +28,13 @@ function visibleViewport(){
   const viewport=window.visualViewport;
   return {left:viewport?.offsetLeft??0,top:viewport?.offsetTop??0,width:viewport?.width??window.innerWidth,height:viewport?.height??window.innerHeight};
 }
+function dock({x,y}:Position):Position {
+  return {x:x<.5?0:1,y:clamp(y)};
+}
 function initialPosition():Position {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-    if (typeof saved?.x === 'number' && Number.isFinite(saved.x) && typeof saved?.y === 'number' && Number.isFinite(saved.y)) return {x:clamp(saved.x),y:clamp(saved.y)};
+    if (typeof saved?.x === 'number' && Number.isFinite(saved.x) && typeof saved?.y === 'number' && Number.isFinite(saved.y)) return dock(saved);
   } catch { /* storage may be unavailable */ }
   return {x:1,y:.76};
 }
@@ -61,7 +64,8 @@ export function FloatingMemoButton({onOpen,opacity,open}:{onOpen:()=>void;opacit
     latest.current=next;
     setPosition(next);
   }
-  function save(){
+  function dockAndSave(next:Position){
+    update(dock(next));
     try { localStorage.setItem(storageKey,JSON.stringify(latest.current)); } catch { /* retain position for current view */ }
   }
   function start(event:PointerEvent<HTMLButtonElement>){
@@ -89,9 +93,9 @@ export function FloatingMemoButton({onOpen,opacity,open}:{onOpen:()=>void;opacit
   function finish(event:PointerEvent<HTMLButtonElement>){
     const g=gesture.current;
     if(!g||g.id!==event.pointerId)return;
-    if(event.type==='pointerup'&&Math.hypot(event.clientX-g.startX,event.clientY-g.startY)>=6)move(event);
+    if(event.type==='pointerup')move(event);
     gesture.current=null;setDragging(false);wake();
-    if(g.moved){suppressClick.current=true;save();}
+    if(g.moved){suppressClick.current=true;dockAndSave(latest.current);}
     if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
   }
   function moveWithKeyboard(event:KeyboardEvent<HTMLButtonElement>){
@@ -100,11 +104,16 @@ export function FloatingMemoButton({onOpen,opacity,open}:{onOpen:()=>void;opacit
     const direction=directions[event.key],bounds=rail.current?.getBoundingClientRect();
     if(!direction||!bounds)return;
     event.preventDefault();
-    update({x:clamp(latest.current.x+direction[0]*24/Math.max(1,bounds.width)),y:clamp(latest.current.y+direction[1]*24/Math.max(1,bounds.height))});save();
+    dockAndSave({
+      x:latest.current.x+direction[0],
+      y:latest.current.y+direction[1]*24/Math.max(1,bounds.height)
+    });
   }
   return createPortal(<div className="floating-memo-zone" style={{left:viewport.left,top:viewport.top,width:viewport.width,height:viewport.height}}><div className="floating-memo-rail" ref={rail}>
-    <button type="button" className="floating-memo-button" aria-label="浮動備忘錄，點擊開啟或拖曳移動" title="首頁備忘錄 · 拖曳移動" aria-haspopup="dialog"
-      style={{left:position.x*100+'%',top:position.y*100+'%',opacity:awake||dragging||open?1:opacity/100}} data-dragging={dragging} data-awake={awake||dragging||open}
+    <button type="button" className="floating-memo-button" aria-label="浮動備忘錄，點擊開啟，拖曳放開後自動靠邊" title="首頁備忘錄 · 拖曳移動" aria-haspopup="dialog"
+      style={{transition:!dragging&&awake&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ?'left 220ms ease-out, background var(--motion-fast), box-shadow var(--motion-fast)':undefined,
+        left:position.x*100+'%',top:position.y*100+'%',opacity:awake||dragging||open?1:opacity/100}} data-dragging={dragging} data-awake={awake||dragging||open}
       onPointerEnter={event=>{if(event.pointerType==='mouse'&&!gesture.current)wake();}} onFocus={()=>wake()}
       onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
       onKeyDown={moveWithKeyboard} onContextMenu={event=>event.preventDefault()}

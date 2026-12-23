@@ -261,3 +261,31 @@
 .purchase-linked,.purchase-backfill{display:flex;align-items:center;gap:.3rem;flex-wrap:wrap;font-size:.83rem}
 .purchase-linked svg,.purchase-backfill svg{width:.9rem;height:.9rem;flex:none}
 .purchase-backfill{padding:.25rem 0;margin-top:.2rem}
+
+/* Focus timer ringtone management and global completion notice. */
+.focus-alarm-settings-trigger{display:flex;align-items:center;justify-content:center;gap:.45rem;max-width:100%;min-width:0;flex-wrap:wrap}
+.focus-alarm-settings-trigger>svg{flex:none}
+.focus-alarm-settings-trigger .subtle{max-width:12rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-caption)}
+.focus-background-note{text-align:center;margin:0;max-width:100%}
+.focus-alarm-settings .tool-checkbox-field{margin:0}
+.focus-alarm-settings .field input[type=file]{width:100%;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden}
+.focus-alarm-settings .field input[type=file]::file-selector-button{max-width:100%;margin-right:.5rem}
+.focus-tone-preview{justify-self:start}
+.focus-custom-tones{min-width:0}
+.focus-custom-tones h3{font-size:var(--type-body);margin:0 0 .4rem}
+.focus-custom-tone{display:flex;align-items:center;min-width:0;gap:.4rem;border-bottom:1px solid var(--border);padding:.4rem 0}
+.focus-custom-tone>svg{width:1.1rem;height:1.1rem;flex:none}
+.focus-tone-name{flex:1;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:.5rem;background:transparent;border-color:transparent}
+.focus-tone-name[aria-pressed=true]{background:var(--control-active);border-color:var(--glass-highlight)}
+.focus-custom-tone .icon-button{flex:none}
+.focus-alarm-result{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.75rem;min-width:0}
+.focus-alarm-result h3{font-size:1.5rem;margin:0}
+.focus-alarm-result p{margin:0}
+.focus-alarm-bell{display:grid;place-items:center;width:5rem;height:5rem;background:var(--control-active);border-radius:50%;color:var(--text-primary)}
+.focus-alarm-bell svg{width:2.4rem;height:2.4rem}
+.focus-alarm-bell.ringing svg{animation:focus-bell-ring .75s ease-in-out infinite}
+@keyframes focus-bell-ring{0%,100%{transform:rotate(0)}20%{transform:rotate(-11deg)}45%{transform:rotate(11deg)}65%{transform:rotate(-6deg)}}
+@media(prefers-reduced-motion:reduce){.focus-alarm-bell.ringing svg{animation:none}}
+.focus-alarm-state{display:flex;align-items:center;gap:.4rem;color:var(--text-secondary);font-size:var(--type-caption)}
+.focus-alarm-state svg{width:1rem;height:1rem}
+.focus-alarm-stop{width:100%;min-width:0;flex:1}

@@ -6,6 +6,7 @@ import { ConfirmProvider, DraftProvider } from './components/common';
 import { App } from './app/App';
 import { WeatherProvider } from './features/DateWeatherCard';
 import {ToolWorkspaceProvider} from './tools/workspace';
+import {FocusTimerProvider} from './tools/FocusTimerProvider';
 import './styles/app.css';
 const client = new QueryClient();
-createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={client}><ConfirmProvider><DraftProvider><DataProvider><WeatherProvider><ToolWorkspaceProvider><App/></ToolWorkspaceProvider></WeatherProvider></DataProvider></DraftProvider></ConfirmProvider></QueryClientProvider></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={client}><ConfirmProvider><DraftProvider><DataProvider><WeatherProvider><ToolWorkspaceProvider><FocusTimerProvider><App/></FocusTimerProvider></ToolWorkspaceProvider></WeatherProvider></DataProvider></DraftProvider></ConfirmProvider></QueryClientProvider></React.StrictMode>);

@@ -1,42 +1,25 @@
 import {useEffect,useState,useRef,type CSSProperties,type PointerEvent,type KeyboardEvent} from 'react';
-import {Play,Pause,RotateCcw,Trash2,Timer,ChevronUp,ChevronDown} from 'lucide-react';
+import {Play,Pause,RotateCcw,Trash2,Timer,ChevronUp,ChevronDown,Bell,Volume2,FileAudio,Square} from 'lucide-react';
 import {GlassCard} from '../design/components';
-import {PageHeading,Empty,ErrorNotice,useAsk} from '../components/common';
-import {localDate} from '../../shared/domain';
+import {PageHeading,Empty,ErrorNotice,useAsk,Modal} from '../components/common';
 import {useTools,fieldNumber,fieldText} from './workspace';
+import {useFocusTimer,fresh,builtInTones,hasVibration,type CustomTone} from './FocusTimerProvider';
 
-type Mode='focus'|'break';
 type Unit='hours'|'minutes'|'seconds';
-type Clock={id:string;mode:Mode;durationSeconds:number;remaining:number;endAt:number|null};
-const key='personal-life-focus-clock-v1';
 const units=[{id:'hours',label:'小時',max:23,scale:3600},{id:'minutes',label:'分鐘',max:59,scale:60},{id:'seconds',label:'秒',max:59,scale:1}] as const;
-const maxDuration=23*3600+59*60+59;
 const parts=(total:number)=>({hours:Math.floor(total/3600),minutes:Math.floor(total/60)%60,seconds:total%60});
 const two=(n:number)=>String(n).padStart(2,'0');
 const formatDuration=(seconds:number)=>{const p=parts(Math.max(0,Math.round(seconds)));return [p.hours? p.hours+' 小時':'',p.minutes?p.minutes+' 分鐘':'',p.seconds?p.seconds+' 秒':''].filter(Boolean).join(' ')||'0 秒';};
-function fresh(mode:Mode='focus',durationSeconds=mode==='focus'?25*60:5*60):Clock{return {id:crypto.randomUUID(),mode,durationSeconds,remaining:durationSeconds,endAt:null};}
-function read():Clock{
-  try{
-    const v=JSON.parse(localStorage.getItem(key)||'null');
-    if(v&&typeof v.id==='string'&&['focus','break'].includes(v.mode)){
-      const duration=Number.isInteger(v.durationSeconds)?v.durationSeconds:Number.isInteger(v.minutes)?v.minutes*60:NaN;
-      if(Number.isInteger(duration)&&duration>=0&&duration<=maxDuration&&Number.isInteger(v.remaining)&&v.remaining>=0&&v.remaining<=duration&&(v.endAt===null||Number.isFinite(v.endAt)&&duration>0))return {id:v.id,mode:v.mode,durationSeconds:duration,remaining:v.remaining,endAt:v.endAt};
-    }
-  }catch{/* keep the default when a stored clock is invalid */}
-  return fresh();
-}
 function unitInfo(unit:Unit){return units.find(u=>u.id===unit)!;}
 function recordSeconds(row:Parameters<typeof fieldNumber>[0]){return row.fields.durationSeconds!==undefined?Math.round(fieldNumber(row,'durationSeconds')):Math.round(fieldNumber(row,'minutes')*60);}
 type Gesture={id:number;unit:Unit;y:number;steps:number;dragged:boolean};
 export function FocusPage({today}:{today:string}){
-  const tools=useTools(),ask=useAsk(),[clock,setClock]=useState(read),[now,setNow]=useState(Date.now()),[error,setError]=useState(''),[done,setDone]=useState(false),[selected,setSelected]=useState<Unit>('minutes'),[dragging,setDragging]=useState(false);
-  const finishing=useRef(''),clockRef=useRef(clock),selectedRef=useRef<Unit>('minutes'),dial=useRef<HTMLDivElement>(null),gesture=useRef<Gesture|null>(null),wheelRemainder=useRef(0);
-  const left=clock.endAt===null?clock.remaining:Math.max(0,Math.ceil((clock.endAt-now)/1000)),running=clock.endAt!==null;
+  const tools=useTools(),ask=useAsk(),timer=useFocusTimer(),{clock,clockRef,update,left,running,done,setDone,settings}=timer,[error,setError]=useState(''),[selected,setSelected]=useState<Unit>('minutes'),[dragging,setDragging]=useState(false),[alarmSettings,setAlarmSettings]=useState(false);
+  const selectedRef=useRef<Unit>('minutes'),dial=useRef<HTMLDivElement>(null),gesture=useRef<Gesture|null>(null),wheelRemainder=useRef(0);
   const adjustable=!running&&clock.remaining===clock.durationSeconds;
   const values=parts(left),activeInfo=unitInfo(selected);
   const progress=adjustable?values[selected]/(activeInfo.max+1)*100:clock.durationSeconds>0?left/clock.durationSeconds*100:0;
   function selectUnit(unit:Unit){selectedRef.current=unit;setSelected(unit);wheelRemainder.current=0;}
-  function update(value:Clock){clockRef.current=value;try{localStorage.setItem(key,JSON.stringify(value));}catch{setError('無法儲存計時器狀態。');}setClock(value);}
   function adjust(unit:Unit,delta:number){
     const current=clockRef.current;
     if(current.endAt!==null||current.remaining!==current.durationSeconds||!delta)return;
@@ -90,12 +73,8 @@ export function FocusPage({today}:{today:string}){
     el.addEventListener('wheel',onWheel,{passive:false});
     return()=>el.removeEventListener('wheel',onWheel);
   },[]);
-  useEffect(()=>{if(!running)return;const tick=()=>setNow(Date.now());tick();const i=setInterval(tick,250);window.addEventListener('focus',tick);return()=>{clearInterval(i);window.removeEventListener('focus',tick);};},[running]);
-  useEffect(()=>{if(!tools.ready||!running||left>0||finishing.current===clock.id)return;finishing.current=clock.id;
-    const finish=async()=>{try{if(clock.mode==='focus')await tools.save('focus',{title:'專注',date:localDate(new Date(clock.endAt!)),durationSeconds:clock.durationSeconds,minutes:clock.durationSeconds/60},undefined,clock.id);update(fresh(clock.mode,clock.durationSeconds));setDone(true);}catch(e){setError((e as Error).message);finishing.current='';}};void finish();
-  },[left,running,tools.ready,clock.id]);
   const rows=tools.records.filter(r=>r.tool==='focus'),todaySeconds=rows.filter(r=>fieldText(r,'date')===today).reduce((sum,r)=>sum+recordSeconds(r),0);
-  return <><PageHeading title="專注計時" subtitle="一次只做一件事，給自己一段不受打擾的時間。"/><ErrorNotice error={error||tools.error}/>
+  return <><PageHeading title="專注計時" subtitle="一次只做一件事，給自己一段不受打擾的時間。"/><ErrorNotice error={error||timer.error||tools.error}/>
     <GlassCard className="focus-panel">
       <div className="focus-modes"><button aria-pressed={clock.mode==='focus'} disabled={running} onClick={()=>{setDone(false);selectUnit('minutes');update(fresh('focus'));}}>專注</button><button aria-pressed={clock.mode==='break'} disabled={running} onClick={()=>{setDone(false);selectUnit('minutes');update(fresh('break'));}}>休息</button></div>
       <div ref={dial} className="focus-face focus-dial" data-adjustable={adjustable} data-dragging={dragging} style={{'--focus-progress':Math.max(0,Math.min(100,progress))+'%','--focus-angle':Math.max(0,Math.min(100,progress))*3.6+'deg'} as CSSProperties}
@@ -111,10 +90,36 @@ export function FocusPage({today}:{today:string}){
         </div>
       </div>
       {adjustable?<p className="subtle focus-instruction">點選單位後，上撥減少、下撥增加。</p>:!running?<p className="subtle focus-instruction">重設後即可調整時間。</p>:null}
-      <div className="focus-actions"><button className="primary" disabled={!tools.ready||left<=0} onClick={()=>{setDone(false);setNow(Date.now());update(running?{...clock,endAt:null,remaining:left}:{...clock,endAt:Date.now()+left*1000});}}>{running?<Pause/>:<Play/>}{running?'暫停':'開始'}</button><button onClick={()=>{setDone(false);update(fresh(clock.mode,clock.durationSeconds));}}><RotateCcw/>重設</button></div>
+      <div className="focus-actions"><button className="primary" disabled={!tools.ready||left<=0} onClick={timer.startPause}>{running?<Pause/>:<Play/>}{running?'暫停':'開始'}</button><button onClick={timer.reset}><RotateCcw/>重設</button></div>
       {done&&<p role="status">時間到！{clock.mode==='focus'?'這段專注已自動記錄。':'休息完成。'}</p>}
-      <p className="subtle">離開此頁仍以實際經過時間計算；不提供背景通知。</p>
+      <button type="button" className="focus-alarm-settings-trigger" onClick={()=>setAlarmSettings(true)}><Bell/>提醒設定<span className="subtle">{settings.sound?(builtInTones.find(t=>t.id===settings.tone)?.name||timer.customTones.find(t=>t.id===settings.tone)?.name||'自訂鈴聲'):settings.vibration&&hasVibration()?'震動':'靜音'}</span></button>
+      <p className="subtle focus-background-note">APP 開啟時可在其他頁面提醒；鎖屏或進入背景時，瀏覽器可能暫停聲音。</p>
     </GlassCard>
     <GlassCard className="section-gap"><div className="panel-head"><h2>專注紀錄</h2><span className="tag">今天 {formatDuration(todaySeconds)}</span></div>{rows.length?<div className="tool-record-list">{rows.map(r=><article className="tool-record" key={r.id}><div className="tool-record-header"><h3>{fieldText(r,'date')} · {formatDuration(recordSeconds(r))}</h3><button className="icon-button" aria-label="刪除專注紀錄" onClick={async()=>{if(await ask({title:'刪除專注紀錄？',message:'這筆專注時間將被移除。',confirm:'刪除',danger:true}))try{await tools.remove(r.id);}catch(e){setError((e as Error).message);}}}><Trash2/></button></div></article>)}</div>:<Empty title="尚無專注紀錄" text="完成一段專注計時，就會在這裡留下紀錄。"/>}</GlassCard>
+    {alarmSettings&&<RingtoneSettings onClose={()=>setAlarmSettings(false)}/>}
   </>;
+}
+
+function RingtoneSettings({onClose}:{onClose:()=>void}){
+  const timer=useFocusTimer(),ask=useAsk(),{settings,customTones}=timer,[busy,setBusy]=useState(false),[error,setError]=useState('');
+  function close(){if(busy)return;timer.stopPreview();onClose();}
+  async function importFiles(files:File[]){if(!files.length)return;setBusy(true);setError('');try{timer.stopPreview();await timer.importTones(files);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  async function removeTone(tone:CustomTone){if(!await ask({title:'移除這個自訂鈴聲？',message:'「'+tone.name+'」將從 APP 的鈴聲清單移除，不會刪除手機原始檔案。',confirm:'移除',danger:true}))return;setBusy(true);setError('');try{await timer.deleteTone(tone);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+  function selectTone(tone:string){timer.stopPreview();timer.changeSettings({...settings,tone});}
+  const selectedMissing=!builtInTones.some(t=>t.id===settings.tone)&&!customTones.some(t=>t.id===settings.tone);
+  return <Modal title="計時提醒設定" onClose={close}>
+    <div className="modal-body tool-editor-fields focus-alarm-settings">
+      <label className="tool-checkbox-field"><input type="checkbox" checked={settings.sound} onChange={e=>{timer.stopPreview();timer.changeSettings({...settings,sound:e.target.checked});}}/>聲音提醒</label>
+      <label className="tool-checkbox-field"><input type="checkbox" checked={settings.vibration&&hasVibration()} disabled={!hasVibration()} onChange={e=>timer.changeSettings({...settings,vibration:e.target.checked})}/>震動提醒</label>
+      {!hasVibration()&&<small className="subtle">目前瀏覽器不支援震動，仍可使用聲音提醒。</small>}
+      <label className="field">提示音<select aria-label="提示音" value={selectedMissing?'soft':settings.tone} onChange={e=>selectTone(e.target.value)}><optgroup label="內建鈴聲">{builtInTones.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</optgroup>{customTones.length>0&&<optgroup label="我的鈴聲">{customTones.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</optgroup>}</select></label>
+      <button className="text-button focus-tone-preview" type="button" disabled={busy||!timer.tonesReady} onClick={()=>timer.preview()}>{timer.previewing?<Square/>:<Volume2/>}{timer.previewing?'停止試聽':'試聽提示音'}</button>
+      <div className="divider"/>
+      <label className="field">從檔案加入鈴聲<input type="file" accept="audio/*,.mp3,.m4a,.m4r,.wav,.aac,.ogg,.opus,.flac" multiple aria-label="從檔案加入鈴聲" disabled={busy||!timer.tonesReady} onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void importFiles(files);}}/><small>支援裝置可播放的音訊，每個檔案最多 8 MB。鈴聲只儲存在此裝置。</small></label>
+      {busy&&<p className="subtle" role="status">正在處理鈴聲…</p>}
+      {customTones.length>0&&<div className="focus-custom-tones"><h3>我的鈴聲</h3>{customTones.map(t=><div className="focus-custom-tone" key={t.id}><FileAudio/><button type="button" className="focus-tone-name" aria-label={'選擇鈴聲 '+t.name} aria-pressed={settings.tone===t.id} onClick={()=>selectTone(t.id)}>{t.name}</button><button type="button" className="icon-button" aria-label={'移除鈴聲 '+t.name} disabled={busy} onClick={()=>void removeTone(t)}><Trash2/></button></div>)}</div>}
+      <small className="subtle">iPhone 的原生鬧鐘鈴聲不能由網頁直接讀取；如果已有該鈴聲的音訊檔，可以在這裡加入。</small>
+      <ErrorNotice error={error||timer.audioError}/>
+    </div><div className="modal-actions"><button className="primary focus-alarm-stop" disabled={busy} onClick={close}>完成</button></div>
+  </Modal>;
 }

@@ -1,6 +1,6 @@
 import { GlassCard } from '../design/components';
 import { useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Plus, ArrowUpRight, CalendarCheck2, StickyNote, Wallet, NotebookPen, Dumbbell, Gamepad2, Trash2, Hourglass, Pencil, Search } from 'lucide-react';
+import { Play, Pause, RotateCcw, Plus, ArrowUpRight, CalendarCheck2, Wallet, NotebookPen, Dumbbell, Gamepad2, Trash2, Hourglass, Pencil, Search } from 'lucide-react';
 import { useData } from '../data/context';
 import { Empty, ErrorNotice, SaveControls, PageHeading, Modal, useAsk, useDrafts } from '../components/common';
 import { useAutoRecord } from '../components/useAutoRecord';
@@ -88,8 +88,8 @@ function HomeMemoPopup({rows,drafts,onAdd,onRemoveDraft,onClose,memoAppearance}:
 export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{today:string;navigate:(page:Page,date?:string)=>void;onPlan:(row?:Row,date?:string)=>void;onExpense:()=>void;enabled:ToolId[];onManage:()=>void}){
  const {state}=useData(),tools=useTools(),draftGuard=useDrafts(),[drafts,setDrafts]=useState<string[]>([]),[calendarDate,setCalendarDate]=useState(today),daily=addShoppingProgress(stats(state.tables,today,today),tools.records,today,today);
  const memoAppearance=useFloatingMemoOpacity();
- const [memoOpen,setMemoOpen]=useState(false),[memoHeight,setMemoHeight]=useState(0);
- const memoPanelRef=useRef<HTMLDivElement>(null),memoTransition=useRef(false);
+ const [memoOpen,setMemoOpen]=useState(false);
+ const memoTransition=useRef(false);
  const addMemo=()=>setDrafts(list=>[...list,crypto.randomUUID()]);
  const removeMemoDraft=(id:string)=>setDrafts(list=>list.filter(item=>item!==id));
  async function openMemo(){
@@ -97,7 +97,6 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
    memoTransition.current=true;
    try{
      if(!await draftGuard.leave())return;
-     setMemoHeight(memoPanelRef.current?.getBoundingClientRect().height??0);
      setMemoOpen(true);
    }finally{memoTransition.current=false;}
  }
@@ -107,7 +106,7 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
    try{if(await draftGuard.leave()){setDrafts([]);setMemoOpen(false);}}
    finally{memoTransition.current=false;}
  }
- const rows=state.tables.plans.filter(r=>r.date===calendarDate),selectedDaily=addShoppingProgress(stats(state.tables,calendarDate,calendarDate),tools.records,calendarDate,calendarDate),memoIds=[...state.tables.memos.map(r=>r.id),...drafts.filter(id=>!state.tables.memos.some(r=>r.id===id))];
+ const rows=state.tables.plans.filter(r=>r.date===calendarDate),selectedDaily=addShoppingProgress(stats(state.tables,calendarDate,calendarDate),tools.records,calendarDate,calendarDate);
  const values:Partial<Record<ToolId,string>>={plans:daily.completed+' / '+daily.plans+' 項',expenses:money(daily.expense),diary:daily.diaryWritten?'已寫日記':'尚未寫日記',fitness:daily.workoutDays?'已完成打卡':'尚未打卡',games:duration(daily.gameMinutes),notes:state.tables.memos.length+' 則'};
  const widgets=useHomeWidgets(),[editing,setEditing]=useState(false),[adding,setAdding]=useState(false),[widgetBusy,setWidgetBusy]=useState(false),[widgetError,setWidgetError]=useState('');
  const [widgetDrag,setWidgetDrag]=useState<WidgetDrag|null>(null);
@@ -144,7 +143,6 @@ export function Dashboard({today,navigate,onPlan,onExpense,enabled,onManage}:{to
  <div className="section-heading"><h2>我的工具</h2><button className="text-button" onClick={onManage}>管理工具 <ArrowUpRight/></button></div>
  <HomeWidgetGrid items={bottomWidgets} label="首頁下方小工具" group="bottom" editing={editing} onEdit={beginEdit} onMove={moveWidget} drag={widgetDrag} onDragChange={setWidgetDrag} busy={widgetBusy}/>
  {!allWidgets.length&&!editing&&<GlassCard><Empty title="建立自己的工具空間" text="新增想放在首頁的小工具，不會影響其他頁面。" action="新增小工具" onAction={()=>{beginEdit();setAdding(true);}}/></GlassCard>}
-  {enabled.includes('notes')&&<div className="home-quick-memo-holder" ref={memoPanelRef} style={memoOpen&&memoHeight?{minHeight:memoHeight}:undefined}><GlassCard className="panel memo-panel section-gap"><div className="panel-head"><div><h2><StickyNote/>快速備忘</h2><div className="panel-note">靈感與小事，隨手記在這裡。</div></div><button className="icon-button" aria-label="新增備忘" onClick={addMemo}><Plus/></button></div>{!memoOpen&&(memoIds.length?memoIds.map(id=><MemoEditor key={id} id={id} row={state.tables.memos.find(r=>r.id===id)} onRemoveDraft={()=>removeMemoDraft(id)}/>):<Empty title="給思緒一個暫放的地方" text="備忘會一直保留，直到你將它刪除。" action="寫一則備忘" onAction={addMemo}/>)}</GlassCard></div>}
  {enabled.includes('notes')&&<FloatingMemoButton onOpen={()=>void openMemo()} opacity={memoAppearance.opacity} open={memoOpen}/>}
  {enabled.includes('notes')&&memoOpen&&<HomeMemoPopup rows={state.tables.memos} drafts={drafts} onAdd={addMemo} onRemoveDraft={removeMemoDraft} onClose={()=>void closeMemo()} memoAppearance={memoAppearance}/>}
  {editing&&<HomeWidgetEditBar onAdd={()=>setAdding(true)} onDone={()=>{setAdding(false);setWidgetDrag(null);setEditing(false);}}/>}{adding&&<AddHomeWidgetDialog options={addOptions} onClose={()=>setAdding(false)} busy={widgetBusy} error={widgetError} onManage={()=>{setAdding(false);onManage();}} onDays={enabled.includes('countdown')?()=>{setAdding(false);navigate('countdown');}:undefined}/>}</>;
